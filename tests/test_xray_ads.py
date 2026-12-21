@@ -2140,6 +2140,57 @@ install() { return 0; }
             installer_script,
         )
 
+    def test_installer_registers_feed_units_without_enabling_timer(self):
+        root = Path(__file__).resolve().parents[1]
+        installer_script = (root / "install.sh").read_text(encoding="utf-8")
+        service_unit = root / "systemd" / "fragment-ads-feed-update.service"
+        timer_unit = root / "systemd" / "fragment-ads-feed-update.timer"
+        self.assertTrue(service_unit.is_file())
+        self.assertTrue(timer_unit.is_file())
+        service_contents = service_unit.read_text(encoding="utf-8")
+
+        service_install = (
+            'install -o root -g root -m 0644 '
+            '"${SCRIPT_DIR}/systemd/fragment-ads-feed-update.service" \\\n    '
+            "/etc/systemd/system/fragment-ads-feed-update.service"
+        )
+        timer_install = (
+            'install -o root -g root -m 0644 '
+            '"${SCRIPT_DIR}/systemd/fragment-ads-feed-update.timer" \\\n    '
+            "/etc/systemd/system/fragment-ads-feed-update.timer"
+        )
+        reload_units = (
+            'systemctl daemon-reload \\\n'
+            '    || die "systemd could not load the installed feed update units."'
+        )
+        self.assertIn(service_install, installer_script)
+        self.assertIn(timer_install, installer_script)
+        self.assertLess(
+            installer_script.index(service_install),
+            installer_script.index(timer_install),
+        )
+        self.assertLess(
+            installer_script.index(timer_install),
+            installer_script.index(reload_units, installer_script.index(timer_install)),
+        )
+        self.assertIn(
+            'if (( FEED_COUNT > 0 )); then\n'
+            '    TIMER_SETUP_ATTEMPTED=1\n'
+            '    /usr/local/sbin/fragment-ads-enable-feed-timer\n'
+            "else\n"
+            "    printf 'No feeds are configured; scheduled updates remain disabled "
+            "until a valid feed is added.\\n'\n"
+            "fi",
+            installer_script,
+        )
+        self.assertNotIn("systemctl enable --now fragment-ads-feed-update.timer", installer_script)
+        self.assertIn("install -d -o root -g root -m 0700 /var/lib/fragment-ads", installer_script)
+        self.assertIn("ProtectSystem=strict", service_contents)
+        self.assertIn(
+            "ReadWritePaths=/etc/x-ui /opt/xui-egress /run/lock /var/lib/fragment-ads",
+            service_contents,
+        )
+
     def test_existing_panel_xray_version_gate(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             xray = Path(temp_dir) / "xray"
