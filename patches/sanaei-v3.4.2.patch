@@ -383,10 +383,10 @@ index dbc7893..edfc7f7 100644
        "get": {
          "tags": [
 diff --git a/frontend/src/entries/login.tsx b/frontend/src/entries/login.tsx
-index 24b28cd..3f66eae 100644
+index 24b28cd..7aba9dc 100644
 --- a/frontend/src/entries/login.tsx
 +++ b/frontend/src/entries/login.tsx
-@@ -1,6 +1,7 @@
+@@ -1,10 +1,12 @@
  import { createRoot } from 'react-dom/client';
  import { message } from 'antd';
  import 'antd/dist/reset.css';
@@ -394,27 +394,25 @@ index 24b28cd..3f66eae 100644
  
  import { setupAxios } from '@/api/axios-init';
  import { applyDocumentTitle } from '@/utils';
-@@ -5,5 +5,6 @@
- import { setupAxios } from '@/api/axios-init';
- import { applyDocumentTitle } from '@/utils';
  import { readyI18n } from '@/i18n/react';
 +import { PanelDirectionProvider } from '@/i18n/PanelDirectionProvider';
  import { ThemeProvider } from '@/hooks/useTheme';
  import { QueryProvider } from '@/api/QueryProvider';
-@@ -17,13 +17,16 @@
- }
-+
- readyI18n().then(() => {
+ import LoginPage from '@/pages/login/LoginPage';
+@@ -21,11 +23,13 @@ readyI18n().then(() => {
    const root = document.getElementById('app');
    if (root) {
      createRoot(root).render(
 -      <ThemeProvider>
+-        <QueryProvider>
+-          <LoginPage />
+-        </QueryProvider>
+-      </ThemeProvider>,
 +      <PanelDirectionProvider>
 +        <ThemeProvider>
-         <QueryProvider>
-           <LoginPage />
-         </QueryProvider>
--      </ThemeProvider>,
++          <QueryProvider>
++            <LoginPage />
++          </QueryProvider>
 +        </ThemeProvider>
 +      </PanelDirectionProvider>,
      );
@@ -453,6 +451,75 @@ index 665e46f..6f2e394 100644
      components: {
        Layout: isUltra ? ULTRA_DARK_LAYOUT_TOKENS : DARK_LAYOUT_TOKENS,
        Menu: isUltra ? ULTRA_DARK_MENU_TOKENS : DARK_MENU_TOKENS,
+diff --git a/frontend/src/i18n/PanelDirectionProvider.tsx b/frontend/src/i18n/PanelDirectionProvider.tsx
+new file mode 100644
+index 0000000..5113bd6
+--- /dev/null
++++ b/frontend/src/i18n/PanelDirectionProvider.tsx
+@@ -0,0 +1,16 @@
++import { ConfigProvider } from 'antd';
++import { useEffect, type ReactNode } from 'react';
++import { useTranslation } from 'react-i18next';
++import { getPanelDirection } from './react';
++
++export function PanelDirectionProvider({ children }: { children: ReactNode }) {
++  const { i18n } = useTranslation();
++  const direction = getPanelDirection(i18n.language);
++
++  useEffect(() => {
++    document.documentElement.lang = i18n.language;
++    document.documentElement.dir = direction;
++  }, [direction, i18n.language]);
++
++  return <ConfigProvider direction={direction}>{children}</ConfigProvider>;
++}
+diff --git a/frontend/src/i18n/react.ts b/frontend/src/i18n/react.ts
+index 8cd567e..eff0d6a 100644
+--- a/frontend/src/i18n/react.ts
++++ b/frontend/src/i18n/react.ts
+@@ -15,6 +15,10 @@ function moduleKeyFor(code: string): string {
+   return `../../../internal/web/translation/${code}.json`;
+ }
+ 
++export function getPanelDirection(language: string): 'rtl' | 'ltr' {
++  return /^(fa|ar)(?:-|$)/i.test(language) ? 'rtl' : 'ltr';
++}
++
+ let active: string = LanguageManager.getLanguage();
+ if (active !== FALLBACK && !Object.prototype.hasOwnProperty.call(lazyModules, moduleKeyFor(active))) {
+   active = FALLBACK;
+@@ -37,6 +41,8 @@ export async function readyI18n() {
+       await i18next.changeLanguage(active);
+     }
+   }
++  document.documentElement.lang = i18next.language;
++  document.documentElement.dir = getPanelDirection(i18next.language);
+   return i18next;
+ }
+ 
+diff --git a/frontend/src/layouts/AppSidebar.css b/frontend/src/layouts/AppSidebar.css
+index 074407f..fb5b8cc 100644
+--- a/frontend/src/layouts/AppSidebar.css
++++ b/frontend/src/layouts/AppSidebar.css
+@@ -18,7 +18,8 @@
+   align-items: center;
+   justify-content: space-between;
+   gap: 8px;
+-  padding: 14px 16px 14px 24px;
++  padding-block: 14px;
++  padding-inline: 24px 16px;
+   border-bottom: 1px solid var(--ant-color-border-secondary);
+   user-select: none;
+ }
+@@ -139,7 +140,7 @@
+ .drawer-handle {
+   position: fixed;
+   top: 12px;
+-  left: 12px;
++  inset-inline-start: 12px;
+   z-index: 1100;
+   background: rgba(0, 0, 0, 0.55);
+   color: #fff;
 diff --git a/frontend/src/layouts/AppSidebar.tsx b/frontend/src/layouts/AppSidebar.tsx
 index 3f59933..f5c77e5 100644
 --- a/frontend/src/layouts/AppSidebar.tsx
@@ -483,10 +550,10 @@ index 3f59933..f5c77e5 100644
      { key: '/settings', icon: 'setting', title: t('menu.settings') },
      { key: '/xray', icon: 'tool', title: t('menu.xray') },
 diff --git a/frontend/src/main.tsx b/frontend/src/main.tsx
-index 91131ee..17a4d01 100644
+index 91131ee..37dd3e7 100644
 --- a/frontend/src/main.tsx
 +++ b/frontend/src/main.tsx
-@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
+@@ -2,12 +2,14 @@ import { createRoot } from 'react-dom/client';
  import { RouterProvider } from 'react-router-dom';
  import { message } from 'antd';
  import 'antd/dist/reset.css';
@@ -494,27 +561,27 @@ index 91131ee..17a4d01 100644
  import '@/styles/utils.css';
  import '@/styles/page-shell.css';
  import '@/styles/page-cards.css';
-@@ -8,5 +8,6 @@
+ 
  import { setupAxios } from '@/api/axios-init';
  import { readyI18n } from '@/i18n/react';
 +import { PanelDirectionProvider } from '@/i18n/PanelDirectionProvider';
  import { ThemeProvider } from '@/hooks/useTheme';
  import { QueryProvider } from '@/api/QueryProvider';
  import { router } from '@/routes';
-@@ -20,13 +20,16 @@
- }
-+
- readyI18n().then(() => {
+@@ -23,11 +25,13 @@ readyI18n().then(() => {
    const root = document.getElementById('app');
    if (root) {
      createRoot(root).render(
 -      <ThemeProvider>
+-        <QueryProvider>
+-          <RouterProvider router={router} />
+-        </QueryProvider>
+-      </ThemeProvider>,
 +      <PanelDirectionProvider>
 +        <ThemeProvider>
-         <QueryProvider>
-           <RouterProvider router={router} />
-         </QueryProvider>
--      </ThemeProvider>,
++          <QueryProvider>
++            <RouterProvider router={router} />
++          </QueryProvider>
 +        </ThemeProvider>
 +      </PanelDirectionProvider>,
      );
@@ -729,7 +796,7 @@ index 0000000..24320e0
 +}
 diff --git a/frontend/src/pages/feeds/FeedsPage.tsx b/frontend/src/pages/feeds/FeedsPage.tsx
 new file mode 100644
-index 0000000..b990e37
+index 0000000..cb5982c
 --- /dev/null
 +++ b/frontend/src/pages/feeds/FeedsPage.tsx
 @@ -0,0 +1,597 @@
@@ -1361,7 +1428,7 @@ index 2b670b1..20e9a8b 100644
        { path: 'outbound', element: withSuspense(<XrayPage />) },
 diff --git a/frontend/src/styles/typography.css b/frontend/src/styles/typography.css
 new file mode 100644
-index 0000000..41e5468
+index 0000000..b25eb2b
 --- /dev/null
 +++ b/frontend/src/styles/typography.css
 @@ -0,0 +1,30 @@
@@ -1395,6 +1462,28 @@ index 0000000..41e5468
 +  direction: ltr;
 +  unicode-bidi: isolate;
 +}
+diff --git a/frontend/src/styles/utils.css b/frontend/src/styles/utils.css
+index b0a3b82..45bb776 100644
+--- a/frontend/src/styles/utils.css
++++ b/frontend/src/styles/utils.css
+@@ -9,7 +9,7 @@
+ .mb-10 { margin-bottom: 10px; }
+ .mb-12 { margin-bottom: 12px; }
+ 
+-.ml-8 { margin-left: 8px; }
++.ml-8 { margin-inline-start: 8px; }
+ 
+ .my-8 { margin: 8px 0; }
+ .my-10 { margin: 10px 0; }
+@@ -17,7 +17,7 @@
+ .zero-margin { margin: 0; }
+ 
+ .danger-icon {
+-  margin-left: 8px;
++  margin-inline-start: 8px;
+   cursor: pointer;
+   color: var(--ant-color-error);
+ }
 diff --git a/frontend/src/test/feeds_navigation.test.tsx b/frontend/src/test/feeds_navigation.test.tsx
 new file mode 100644
 index 0000000..527b86f
@@ -1430,7 +1519,7 @@ index 0000000..527b86f
 +});
 diff --git a/frontend/src/test/feeds_page.test.tsx b/frontend/src/test/feeds_page.test.tsx
 new file mode 100644
-index 0000000..326acc2
+index 0000000..44bce4a
 --- /dev/null
 +++ b/frontend/src/test/feeds_page.test.tsx
 @@ -0,0 +1,157 @@
@@ -1589,6 +1678,50 @@ index 0000000..326acc2
 +    expect(screen.getAllByRole('button', { name: 'Add feed' }).length).toBeGreaterThan(1);
 +    expect(screen.getByRole('button', { name: 'Sync now' }).hasAttribute('disabled')).toBe(true);
 +    expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
++  });
++});
+diff --git a/frontend/src/test/panel-direction-provider.test.tsx b/frontend/src/test/panel-direction-provider.test.tsx
+new file mode 100644
+index 0000000..a91df73
+--- /dev/null
++++ b/frontend/src/test/panel-direction-provider.test.tsx
+@@ -0,0 +1,38 @@
++import { act, render, waitFor } from '@testing-library/react';
++import { Menu } from 'antd';
++import { afterEach, describe, expect, it } from 'vitest';
++
++describe('panel direction provider', () => {
++  afterEach(() => {
++    document.cookie = 'lang=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
++    document.documentElement.removeAttribute('dir');
++    document.documentElement.lang = 'en';
++  });
++
++  it('updates document and Ant Design direction when locale changes', async () => {
++    document.cookie = 'lang=en-US; path=/';
++    const { readyI18n } = await import('@/i18n/react');
++    const i18next = await readyI18n();
++    const { PanelDirectionProvider } = await import('@/i18n/PanelDirectionProvider');
++    const { container } = render(
++      <PanelDirectionProvider>
++        <Menu items={[{ key: 'home', label: 'Home' }]} />
++      </PanelDirectionProvider>,
++    );
++    const menu = container.querySelector('.ant-menu');
++    await waitFor(() => expect(document.documentElement.dir).toBe('ltr'));
++    expect(menu?.classList.contains('ant-menu-rtl')).toBe(false);
++
++    await act(async () => {
++      await i18next.changeLanguage('fa-IR');
++    });
++    expect(document.documentElement.dir).toBe('rtl');
++    expect(menu?.classList.contains('ant-menu-rtl')).toBe(true);
++
++    await act(async () => {
++      await i18next.changeLanguage('en-US');
++    });
++    expect(document.documentElement.dir).toBe('ltr');
++    expect(menu?.classList.contains('ant-menu-rtl')).toBe(false);
 +  });
 +});
 diff --git a/internal/web/controller/api.go b/internal/web/controller/api.go
@@ -1893,7 +2026,7 @@ index 0000000..8dec838
 +	}
 +}
 diff --git a/internal/web/translation/ar-EG.json b/internal/web/translation/ar-EG.json
-index 1bc15cd..94b34d4 100644
+index 1bc15cd..176fa29 100644
 --- a/internal/web/translation/ar-EG.json
 +++ b/internal/web/translation/ar-EG.json
 @@ -123,7 +123,8 @@
@@ -1986,29 +2119,8 @@ index 1bc15cd..94b34d4 100644
      }
    },
    "tgbot": {
-diff --git a/frontend/src/i18n/react.ts b/frontend/src/i18n/react.ts
---- a/frontend/src/i18n/react.ts
-+++ b/frontend/src/i18n/react.ts
-@@ -13,4 +13,9 @@
- function moduleKeyFor(code: string): string {
-   return `../../../internal/web/translation/${code}.json`;
- }
-+
-+export function getPanelDirection(language: string): 'rtl' | 'ltr' {
-+  return /^(fa|ar)(?:-|$)/i.test(language) ? 'rtl' : 'ltr';
-+}
-+
- let active: string = LanguageManager.getLanguage();
-@@ -35,5 +39,7 @@
- await i18next.changeLanguage(active);
-      }
-    }
-+  document.documentElement.lang = i18next.language;
-+  document.documentElement.dir = getPanelDirection(i18next.language);
-    return i18next;
- }
 diff --git a/internal/web/translation/en-US.json b/internal/web/translation/en-US.json
-index 6e8694f..cf2243e 100644
+index 6e8694f..626755c 100644
 --- a/internal/web/translation/en-US.json
 +++ b/internal/web/translation/en-US.json
 @@ -114,6 +114,7 @@
@@ -2100,7 +2212,7 @@ index 6e8694f..cf2243e 100644
        "hello": "Hello",
        "title": "Welcome",
 diff --git a/internal/web/translation/es-ES.json b/internal/web/translation/es-ES.json
-index 8344411..a927207 100644
+index 8344411..d14ea9f 100644
 --- a/internal/web/translation/es-ES.json
 +++ b/internal/web/translation/es-ES.json
 @@ -123,7 +123,8 @@
@@ -2194,7 +2306,7 @@ index 8344411..a927207 100644
    },
    "tgbot": {
 diff --git a/internal/web/translation/fa-IR.json b/internal/web/translation/fa-IR.json
-index 7e7d147..02f2c6e 100644
+index 7e7d147..fd970ce 100644
 --- a/internal/web/translation/fa-IR.json
 +++ b/internal/web/translation/fa-IR.json
 @@ -123,7 +123,8 @@
@@ -2288,7 +2400,7 @@ index 7e7d147..02f2c6e 100644
    },
    "tgbot": {
 diff --git a/internal/web/translation/id-ID.json b/internal/web/translation/id-ID.json
-index 2140c0a..a21dba8 100644
+index 2140c0a..9a5f666 100644
 --- a/internal/web/translation/id-ID.json
 +++ b/internal/web/translation/id-ID.json
 @@ -123,7 +123,8 @@
@@ -2382,7 +2494,7 @@ index 2140c0a..a21dba8 100644
    },
    "tgbot": {
 diff --git a/internal/web/translation/ja-JP.json b/internal/web/translation/ja-JP.json
-index dfe8876..21335a4 100644
+index dfe8876..27d5f8a 100644
 --- a/internal/web/translation/ja-JP.json
 +++ b/internal/web/translation/ja-JP.json
 @@ -123,7 +123,8 @@
@@ -2476,7 +2588,7 @@ index dfe8876..21335a4 100644
    },
    "tgbot": {
 diff --git a/internal/web/translation/pt-BR.json b/internal/web/translation/pt-BR.json
-index 4c3f5fc..734a34a 100644
+index 4c3f5fc..cc89bf3 100644
 --- a/internal/web/translation/pt-BR.json
 +++ b/internal/web/translation/pt-BR.json
 @@ -123,7 +123,8 @@
@@ -2570,7 +2682,7 @@ index 4c3f5fc..734a34a 100644
    },
    "tgbot": {
 diff --git a/internal/web/translation/ru-RU.json b/internal/web/translation/ru-RU.json
-index 21e0876..33946d9 100644
+index 21e0876..d981b45 100644
 --- a/internal/web/translation/ru-RU.json
 +++ b/internal/web/translation/ru-RU.json
 @@ -123,7 +123,8 @@
@@ -2664,7 +2776,7 @@ index 21e0876..33946d9 100644
    },
    "tgbot": {
 diff --git a/internal/web/translation/tr-TR.json b/internal/web/translation/tr-TR.json
-index 9ee2161..5d90a1f 100644
+index 9ee2161..5c35d6c 100644
 --- a/internal/web/translation/tr-TR.json
 +++ b/internal/web/translation/tr-TR.json
 @@ -123,7 +123,8 @@
@@ -2758,7 +2870,7 @@ index 9ee2161..5d90a1f 100644
    },
    "tgbot": {
 diff --git a/internal/web/translation/uk-UA.json b/internal/web/translation/uk-UA.json
-index 3c71f7f..e275bbd 100644
+index 3c71f7f..2d9ed0b 100644
 --- a/internal/web/translation/uk-UA.json
 +++ b/internal/web/translation/uk-UA.json
 @@ -123,7 +123,8 @@
@@ -2852,7 +2964,7 @@ index 3c71f7f..e275bbd 100644
    },
    "tgbot": {
 diff --git a/internal/web/translation/vi-VN.json b/internal/web/translation/vi-VN.json
-index 6d4befb..7f53a9a 100644
+index 6d4befb..9bfc0ff 100644
 --- a/internal/web/translation/vi-VN.json
 +++ b/internal/web/translation/vi-VN.json
 @@ -123,7 +123,8 @@
@@ -2946,7 +3058,7 @@ index 6d4befb..7f53a9a 100644
    },
    "tgbot": {
 diff --git a/internal/web/translation/zh-CN.json b/internal/web/translation/zh-CN.json
-index df1083d..1872d52 100644
+index df1083d..81ad2a6 100644
 --- a/internal/web/translation/zh-CN.json
 +++ b/internal/web/translation/zh-CN.json
 @@ -123,7 +123,8 @@
@@ -3040,7 +3152,7 @@ index df1083d..1872d52 100644
    },
    "tgbot": {
 diff --git a/internal/web/translation/zh-TW.json b/internal/web/translation/zh-TW.json
-index b3c8f2d..53264f1 100644
+index b3c8f2d..3cf63fc 100644
 --- a/internal/web/translation/zh-TW.json
 +++ b/internal/web/translation/zh-TW.json
 @@ -123,7 +123,8 @@
@@ -3133,93 +3245,3 @@ index b3c8f2d..53264f1 100644
      }
    },
    "tgbot": {
-diff --git a/frontend/src/i18n/PanelDirectionProvider.tsx b/frontend/src/i18n/PanelDirectionProvider.tsx
-new file mode 100644
---- /dev/null
-+++ b/frontend/src/i18n/PanelDirectionProvider.tsx
-@@ -0,0 +1,16 @@
-+import { ConfigProvider } from 'antd';
-+import { useEffect, type ReactNode } from 'react';
-+import { useTranslation } from 'react-i18next';
-+import { getPanelDirection } from './react';
-+
-+export function PanelDirectionProvider({ children }: { children: ReactNode }) {
-+  const { i18n } = useTranslation();
-+  const direction = getPanelDirection(i18n.language);
-+
-+  useEffect(() => {
-+    document.documentElement.lang = i18n.language;
-+    document.documentElement.dir = direction;
-+  }, [direction, i18n.language]);
-+
-+  return <ConfigProvider direction={direction}>{children}</ConfigProvider>;
-+}
-diff --git a/frontend/src/test/panel-direction-provider.test.tsx b/frontend/src/test/panel-direction-provider.test.tsx
-new file mode 100644
---- /dev/null
-+++ b/frontend/src/test/panel-direction-provider.test.tsx
-@@ -0,0 +1,38 @@
-+import { act, render, waitFor } from '@testing-library/react';
-+import { Menu } from 'antd';
-+import { afterEach, describe, expect, it } from 'vitest';
-+
-+describe('panel direction provider', () => {
-+  afterEach(() => {
-+    document.cookie = 'lang=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
-+    document.documentElement.removeAttribute('dir');
-+    document.documentElement.lang = 'en';
-+  });
-+
-+  it('updates document and Ant Design direction when locale changes', async () => {
-+    document.cookie = 'lang=en-US; path=/';
-+    const { readyI18n } = await import('@/i18n/react');
-+    const i18next = await readyI18n();
-+    const { PanelDirectionProvider } = await import('@/i18n/PanelDirectionProvider');
-+    const { container } = render(
-+      <PanelDirectionProvider>
-+        <Menu items={[{ key: 'home', label: 'Home' }]} />
-+      </PanelDirectionProvider>,
-+    );
-+    const menu = container.querySelector('.ant-menu');
-+    await waitFor(() => expect(document.documentElement.dir).toBe('ltr'));
-+    expect(menu?.classList.contains('ant-menu-rtl')).toBe(false);
-+
-+    await act(async () => {
-+      await i18next.changeLanguage('fa-IR');
-+    });
-+    expect(document.documentElement.dir).toBe('rtl');
-+    expect(menu?.classList.contains('ant-menu-rtl')).toBe(true);
-+
-+    await act(async () => {
-+      await i18next.changeLanguage('en-US');
-+    });
-+    expect(document.documentElement.dir).toBe('ltr');
-+    expect(menu?.classList.contains('ant-menu-rtl')).toBe(false);
-+  });
-+});
-diff --git a/frontend/src/layouts/AppSidebar.css b/frontend/src/layouts/AppSidebar.css
-index 074407f..dc196cb 100644
---- a/frontend/src/layouts/AppSidebar.css
-+++ b/frontend/src/layouts/AppSidebar.css
-@@ -21,1 +21,2 @@
--  padding: 14px 16px 14px 24px;
-+  padding-block: 14px;
-+  padding-inline: 24px 16px;
-@@ -143,6 +143,6 @@
- .drawer-handle {
-   position: fixed;
-   top: 12px;
--  left: 12px;
-+  inset-inline-start: 12px;
-   z-index: 1100;
-   background: rgba(0, 0, 0, 0.55);
-diff --git a/frontend/src/styles/utils.css b/frontend/src/styles/utils.css
-index b0a3b82..0000000 100644
---- a/frontend/src/styles/utils.css
-+++ b/frontend/src/styles/utils.css
-@@ -12,1 +12,1 @@
--.ml-8 { margin-left: 8px; }
-+.ml-8 { margin-inline-start: 8px; }
-@@ -20,1 +20,1 @@
--  margin-left: 8px;
-+  margin-inline-start: 8px;
