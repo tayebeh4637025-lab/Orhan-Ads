@@ -11,7 +11,7 @@
   bootstrap="$(mktemp)" || exit 1
   trap 'rm -f "$bootstrap"' EXIT
   curl -fsSL --proto '=https' --tlsv1.2 \
-    'https://raw.githubusercontent.com/rezaei9095/Orhan-Ads/main/bootstrap.sh' \
+    'https://raw.githubusercontent.com/tayebeh4637025-lab/Orhan-Ads/main/bootstrap.sh' \
     -o "$bootstrap" &&
     sudo bash "$bootstrap" --remove-installation
 )
@@ -24,7 +24,7 @@
   bootstrap="$(mktemp)" || exit 1
   trap 'rm -f "$bootstrap"' EXIT
   curl -fsSL --proto '=https' --tlsv1.2 \
-    'https://raw.githubusercontent.com/rezaei9095/Orhan-Ads/main/bootstrap.sh' \
+    'https://raw.githubusercontent.com/tayebeh4637025-lab/Orhan-Ads/main/bootstrap.sh' \
     -o "$bootstrap" &&
     sudo bash "$bootstrap"
 )
@@ -48,7 +48,7 @@ sudo tar -tf /root/fragment-ads-recovery-<timestamp>-<pid>/server-files.tar
 قالب sanitized نصب تازه یک inbound کاربری VLESS روی TCP/8080 با امنیت `none` و UUID تازه برای هر نصب می‌سازد. هیچ نشانی سرور، UUID ثابت یا اطلاعات کاربری واقعی در مخزن نیست. پس از افزودن حداقل یک feed، قانون نمونهٔ مسیریابی از `domain:replace-this.example` استفاده می‌کند؛ می‌توانید placeholder را در تنظیمات Xray پنل با دامنهٔ خود جایگزین کنید.
 
 ```bash
-git clone https://github.com/rezaei9095/Orhan-Ads.git
+git clone https://github.com/tayebeh4637025-lab/Orhan-Ads.git
 cd Orhan-Ads
 bash scripts/build-panel.sh
 ```

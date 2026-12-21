@@ -1189,7 +1189,7 @@ class StorageAndDatabaseTests(unittest.TestCase):
         readme = (root / "README.md").read_text(encoding="utf-8")
         build_script = (root / "scripts" / "build-panel.sh").read_text(encoding="utf-8")
         self.assertIn(
-            "https://raw.githubusercontent.com/rezaei9095/Orhan-Ads/"
+            "https://raw.githubusercontent.com/tayebeh4637025-lab/Orhan-Ads/"
             "main/bootstrap.sh' \\",
             readme,
         )
@@ -1200,7 +1200,7 @@ class StorageAndDatabaseTests(unittest.TestCase):
         self.assertNotIn("URL HTTPS و فشردن Enter", readme)
         self.assertIn("--remove-installation", readme)
         self.assertIn(
-            'ARCHIVE_URL="https://codeload.github.com/rezaei9095/Orhan-Ads/tar.gz/${SOURCE_REF}"',
+            'ARCHIVE_URL="https://codeload.github.com/tayebeh4637025-lab/Orhan-Ads/tar.gz/${SOURCE_REF}"',
             bootstrap,
         )
         self.assertIn('SOURCE_REF="main"', bootstrap)
