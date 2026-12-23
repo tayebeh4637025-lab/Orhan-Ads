@@ -35,7 +35,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates curl git golang-go nodejs npm xz-utils build-essential python3
+            ca-certificates curl git golang-go xz-utils build-essential python3
       - name: Checkout the triggering commit
         run: |
           git config --global --add safe.directory "${GITHUB_WORKSPACE}"
@@ -48,8 +48,8 @@ jobs:
           . /etc/os-release
           test "${ID}" = ubuntu
           test "${VERSION_ID}" = "${{ matrix.ubuntu }}"
-          printf 'Ubuntu %s apt Node %s, npm %s\n' \
-            "${VERSION_ID}" "$(node --version)" "$(npm --version)"
+          printf 'Ubuntu %s; Node.js and npm will be provisioned from verified official archives.\n' \
+            "${VERSION_ID}"
       - name: Ensure Node.js 22+ and npm 10
         run: bash scripts/ensure-npm.sh
       - name: Verify provisioned runtime

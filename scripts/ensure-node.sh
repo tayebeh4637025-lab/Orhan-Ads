@@ -17,6 +17,10 @@ cleanup_node_work_dir() {
 
 read_node_version() {
     local version
+    if ! command -v node >/dev/null 2>&1; then
+        printf '0\n'
+        return
+    fi
     version="$(node --version 2>/dev/null)" \
         || die "Node.js is required to build the panel."
     [[ "${version}" =~ ^v?([0-9]+)\. ]] \
@@ -27,6 +31,7 @@ read_node_version() {
 check_node_version() {
     local major
     major="$(read_node_version)"
+    (( major > 0 )) || die "Node.js ${NODE_MAJOR} or newer is required; Node.js is not installed."
     (( major >= NODE_MAJOR )) \
         || die "Node.js ${NODE_MAJOR} or newer is required; found major ${major}."
     printf 'Node.js %s or newer is ready.\n' "${NODE_MAJOR}"
@@ -119,8 +124,13 @@ main() {
     fi
     is_root \
         || die "Node.js ${NODE_MAJOR} provisioning requires root; rerun the installer with sudo."
-    printf 'Ubuntu provides Node.js %s; installing verified Node.js v%s outside apt.\n' \
-        "${major}" "${NODE_VERSION}"
+    if (( major > 0 )); then
+        printf 'Ubuntu provides Node.js %s; installing verified Node.js v%s outside apt.\n' \
+            "${major}" "${NODE_VERSION}"
+    else
+        printf 'Node.js is not installed; installing verified Node.js v%s outside apt.\n' \
+            "${NODE_VERSION}"
+    fi
     provision_node22
     check_node_version
 }

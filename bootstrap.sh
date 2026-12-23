@@ -39,7 +39,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update || die "Could not update Ubuntu package indexes."
 bootstrap_packages=(ca-certificates curl python3)
 if (( REMOVE_INSTALLATION == 0 )); then
-    bootstrap_packages+=(git golang-go nodejs npm xz-utils build-essential)
+    bootstrap_packages+=(git golang-go xz-utils build-essential)
 fi
 apt-get install -y --no-install-recommends "${bootstrap_packages[@]}" \
     || die "Could not install the bootstrap prerequisites."

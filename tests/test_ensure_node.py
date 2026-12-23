@@ -31,6 +31,7 @@ class EnsureNodeTests(unittest.TestCase):
             {
                 "NODE_VERSION_FILE": str(self.node_version_file),
                 "NODE_ARCHITECTURE": "amd64",
+                "NODE_MISSING": "0",
                 "FRAGMENT_ADS_NODE_ROOT": str(self.managed_root),
                 "NODE_URL_LOG": str(self.url_log),
                 "NODE_DIGEST_LOG": str(self.digest_log),
@@ -46,6 +47,8 @@ class EnsureNodeTests(unittest.TestCase):
     def run_main(self, *args):
         script = (
             'node() { cat "$NODE_VERSION_FILE"; }\n'
+            'command() { if [[ "${NODE_MISSING:-0}" == 1 && "$1" == "-v" '
+            '&& "$2" == node ]]; then return 1; fi; builtin command "$@"; }\n'
             'dpkg() { printf "%s\\n" "$NODE_ARCHITECTURE"; }\n'
             'curl() { local output="" request="$*"; while (($#)); do '
             'if [[ "$1" == "--output" ]]; then shift; output="$1"; fi; shift; done; '
@@ -65,7 +68,7 @@ class EnsureNodeTests(unittest.TestCase):
             'local bin="$destination/node-v22.24.0-linux-$arch/bin"; '
             'mkdir -p "$bin"; for name in node npm npx; do '
             'printf "#!/bin/sh\\nexit 0\\n" > "$bin/$name"; chmod 755 "$bin/$name"; done; '
-            'printf "v22.24.0\\n" > "$NODE_VERSION_FILE"; }\n'
+            'printf "v22.24.0\\n" > "$NODE_VERSION_FILE"; export NODE_MISSING=0; }\n'
             'ln() { printf "%s\\n" "$*" >> "$NODE_LINK_LOG"; }\n'
             'source "$1"\n'
             'is_root() { return 0; }\n'
@@ -98,6 +101,18 @@ class EnsureNodeTests(unittest.TestCase):
             self.digest_log.read_text(encoding="utf-8"),
         )
         self.assertEqual(len(self.link_log.read_text(encoding="utf-8").splitlines()), 3)
+
+    def test_provisions_node_when_apt_node_packages_are_not_installed(self):
+        self.env["NODE_MISSING"] = "1"
+
+        result = self.run_main()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Node.js is not installed; installing verified Node.js v22.24.0", result.stdout)
+        self.assertIn(
+            "https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz",
+            self.url_log.read_text(encoding="utf-8"),
+        )
 
     def test_uses_pinned_arm64_archive_and_checksum(self):
         self.env["NODE_ARCHITECTURE"] = "arm64"

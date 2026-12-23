@@ -1190,6 +1190,9 @@ class StorageAndDatabaseTests(unittest.TestCase):
         build_script = (root / "scripts" / "build-panel.sh").read_text(encoding="utf-8")
         ensure_node = (root / "scripts" / "ensure-node.sh").read_text(encoding="utf-8")
         ensure_npm = (root / "scripts" / "ensure-npm.sh").read_text(encoding="utf-8")
+        build_workflow = (
+            root / ".github" / "workflows" / "panel-build-ubuntu-26.yml"
+        ).read_text(encoding="utf-8")
         self.assertIn(
             "https://raw.githubusercontent.com/tayebeh4637025-lab/Orhan-Ads/"
             "main/bootstrap.sh' \\",
@@ -1208,9 +1211,12 @@ class StorageAndDatabaseTests(unittest.TestCase):
         self.assertIn('SOURCE_REF="main"', bootstrap)
         self.assertIn("apt-get install -y --no-install-recommends", bootstrap)
         self.assertIn(
-            "bootstrap_packages+=(git golang-go nodejs npm xz-utils build-essential)",
+            "bootstrap_packages+=(git golang-go xz-utils build-essential)",
             bootstrap,
         )
+        self.assertNotIn("nodejs npm", bootstrap)
+        self.assertIn("curl git golang-go xz-utils build-essential python3", build_workflow)
+        self.assertNotIn("nodejs npm", build_workflow)
         self.assertIn("scripts/remove-installation.sh", bootstrap)
         self.assertIn("scripts/build-panel.sh", bootstrap)
         self.assertIn("scripts/compat-typescript-loader.mjs", bootstrap)
