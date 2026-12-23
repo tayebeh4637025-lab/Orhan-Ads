@@ -23,11 +23,13 @@ check_npm_version() {
 }
 
 if [[ "$#" -eq 1 && "$1" == "--check" ]]; then
+    bash "$(dirname -- "${BASH_SOURCE[0]}")/ensure-node.sh" --check
     check_npm_version
     exit 0
 fi
 [[ "$#" -eq 0 ]] || die "Usage: ensure-npm.sh [--check]"
 
+bash "$(dirname -- "${BASH_SOURCE[0]}")/ensure-node.sh"
 version="$(read_npm_version)"
 major="${version%%.*}"
 if (( major < MIN_NPM_MAJOR )); then

@@ -1,4 +1,4 @@
-name: Pinned Sanaei panel build on Ubuntu 26.04
+name: Pinned Sanaei panel build on supported Ubuntu LTS
 
 on:
   workflow_dispatch:
@@ -7,9 +7,11 @@ on:
     paths:
       - .github/workflows/panel-build-ubuntu-26.yml
       - bootstrap.sh
+      - README.md
       - patches/sanaei-v3.4.2.patch
       - scripts/build-panel.sh
       - scripts/compat-typescript-loader.mjs
+      - scripts/ensure-node.sh
       - scripts/ensure-npm.sh
       - scripts/patch-panel-api-build.py
       - assets/fonts/**
@@ -21,7 +23,10 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    container: ubuntu:26.04
+    strategy:
+      matrix:
+        ubuntu: ["24.04", "26.04"]
+    container: ubuntu:${{ matrix.ubuntu }}
     timeout-minutes: 45
     env:
       PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -30,7 +35,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates git golang-go nodejs npm build-essential python3
+            ca-certificates git golang-go nodejs npm gnupg build-essential python3
       - name: Checkout the triggering commit
         run: |
           git config --global --add safe.directory "${GITHUB_WORKSPACE}"
@@ -38,17 +43,26 @@ jobs:
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           git fetch --quiet --depth 1 origin "${GITHUB_SHA}"
           git checkout --quiet --detach FETCH_HEAD
-      - name: Check Ubuntu and apt Node.js
+      - name: Check supported Ubuntu release
         run: |
           . /etc/os-release
           test "${ID}" = ubuntu
-          test "${VERSION_ID}" = 26.04
-          printf 'Ubuntu %s, Node %s, npm %s\n' \
+          test "${VERSION_ID}" = "${{ matrix.ubuntu }}"
+          printf 'Ubuntu %s apt Node %s, npm %s\n' \
             "${VERSION_ID}" "$(node --version)" "$(npm --version)"
-          test "$(node --version | cut -c1-3)" = "v22"
-      - name: Ensure npm 10
+      - name: Ensure Node.js 22+ and npm 10
         run: bash scripts/ensure-npm.sh
+      - name: Verify provisioned runtime
+        run: |
+          node_major="$(node --version | sed -E 's/^v([0-9]+)\..*/\1/')"
+          npm_major="$(npm --version | cut -d. -f1)"
+          test "${node_major}" -ge 22
+          test "${npm_major}" -ge 10
+          printf 'Verified Node.js %s and npm %s\n' "$(node --version)" "$(npm --version)"
       - name: Run focused compatibility tests
-        run: python3 -m unittest discover -s tests -p 'test_panel_node_compat.py' -v
+        run: |
+          python3 -m unittest discover -s tests -p 'test_panel_node_compat.py' -v
+          python3 -m unittest discover -s tests -p 'test_ensure_node.py' -v
+          python3 -m unittest discover -s tests -p 'test_ensure_npm.py' -v
       - name: Build pinned Sanaei panel
         run: bash scripts/build-panel.sh

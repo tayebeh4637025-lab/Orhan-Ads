@@ -1206,13 +1206,15 @@ class StorageAndDatabaseTests(unittest.TestCase):
         self.assertIn('SOURCE_REF="main"', bootstrap)
         self.assertIn("apt-get install -y --no-install-recommends", bootstrap)
         self.assertIn(
-            "bootstrap_packages+=(git golang-go nodejs npm build-essential)",
+            "bootstrap_packages+=(git golang-go nodejs npm gnupg build-essential)",
             bootstrap,
         )
         self.assertIn("scripts/remove-installation.sh", bootstrap)
         self.assertIn("scripts/build-panel.sh", bootstrap)
         self.assertIn("scripts/compat-typescript-loader.mjs", bootstrap)
         self.assertIn("scripts/ensure-npm.sh", bootstrap)
+        self.assertIn("scripts/ensure-node.sh", bootstrap)
+        self.assertIn("Ubuntu 24.04 LTS and 26.04 LTS are supported.", bootstrap)
         self.assertIn("scripts/patch-panel-api-build.py", bootstrap)
         self.assertIn("scripts/install-panel-patch.sh", bootstrap)
         self.assertIn('bash "${STAGE_DIR}/install.sh"', bootstrap)
@@ -1223,6 +1225,8 @@ class StorageAndDatabaseTests(unittest.TestCase):
         self.assertNotIn("prompt-feed", (root / "install.sh").read_text(encoding="utf-8"))
         self.assertIn("scripts/build-panel.sh", readme)
         self.assertIn("npm `10+`", readme)
+        self.assertIn("Ubuntu `24.04 LTS` و `26.04 LTS`", readme)
+        self.assertIn("NodeSource", readme)
         self.assertIn('scripts/ensure-npm.sh" --check', build_script)
         patcher = build_script.index("scripts/patch-panel-api-build.py")
         npm_ci = build_script.index("npm ci --no-audit --no-fund")

@@ -25,6 +25,8 @@ trap cleanup EXIT
 # shellcheck disable=SC1091
 source /etc/os-release
 [[ "${ID:-}" == ubuntu ]] || die "Only Ubuntu is supported."
+[[ "${VERSION_ID:-}" == 24.04 || "${VERSION_ID:-}" == 26.04 ]] \
+    || die "Ubuntu 24.04 LTS and 26.04 LTS are supported."
 [[ -d /run/systemd/system ]] || die "A running systemd installation is required."
 command -v apt-get >/dev/null || die "apt-get is required."
 
@@ -37,7 +39,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update || die "Could not update Ubuntu package indexes."
 bootstrap_packages=(ca-certificates curl python3)
 if (( REMOVE_INSTALLATION == 0 )); then
-    bootstrap_packages+=(git golang-go nodejs npm build-essential)
+    bootstrap_packages+=(git golang-go nodejs npm gnupg build-essential)
 fi
 apt-get install -y --no-install-recommends "${bootstrap_packages[@]}" \
     || die "Could not install the bootstrap prerequisites."
@@ -124,6 +126,7 @@ for required in \
     scripts/remove-installation.sh \
     scripts/build-panel.sh \
     scripts/compat-typescript-loader.mjs \
+    scripts/ensure-node.sh \
     scripts/ensure-npm.sh \
     scripts/install-panel-patch.sh \
     scripts/patch-panel-api-build.py \

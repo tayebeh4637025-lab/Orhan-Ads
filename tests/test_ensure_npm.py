@@ -18,8 +18,10 @@ class EnsureNpmTests(unittest.TestCase):
         self.bin_dir = self.temp_path / "bin"
         self.bin_dir.mkdir()
         self.version_file = self.temp_path / "npm-version"
+        self.node_version_file = self.temp_path / "node-version"
         self.log_file = self.temp_path / "npm-args"
         self.version_file.write_text("9.2.0\n", encoding="utf-8")
+        self.node_version_file.write_text("v22.22.0\n", encoding="utf-8")
         fake_npm = self.bin_dir / "npm"
         fake_npm.write_text(
             """#!/usr/bin/env bash
@@ -39,9 +41,19 @@ fi
             encoding="utf-8",
         )
         fake_npm.chmod(0o755)
+        fake_node = self.bin_dir / "node"
+        fake_node.write_text(
+            """#!/usr/bin/env bash
+set -eu
+cat "$NODE_VERSION_FILE"
+""",
+            encoding="utf-8",
+        )
+        fake_node.chmod(0o755)
         self.env = os.environ.copy()
         self.env["PATH"] = str(self.bin_dir) + os.pathsep + self.env.get("PATH", "")
         self.env["NPM_VERSION_FILE"] = str(self.version_file)
+        self.env["NODE_VERSION_FILE"] = str(self.node_version_file)
         self.env["NPM_LOG"] = str(self.log_file)
         self.env.pop("NPM_NEXT_VERSION", None)
         self.env.pop("NPM_INSTALL_FAIL", None)
