@@ -23,10 +23,22 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
-        ubuntu: ["24.04", "26.04"]
+        include:
+          - ubuntu: "24.04"
+            runner: ubuntu-24.04
+            arch: amd64
+          - ubuntu: "24.04"
+            runner: ubuntu-24.04-arm
+            arch: arm64
+          - ubuntu: "26.04"
+            runner: ubuntu-24.04
+            arch: amd64
+          - ubuntu: "26.04"
+            runner: ubuntu-24.04-arm
+            arch: arm64
     container: ubuntu:${{ matrix.ubuntu }}
     timeout-minutes: 45
     env:
@@ -68,3 +80,49 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_build_memory.py' -v
       - name: Build pinned Sanaei panel
         run: bash scripts/build-panel.sh
+      - name: Stage architecture-specific panel binary
+        run: |
+          mkdir -p dist
+          install -m 0755 build/patched-x-ui \
+            "dist/patched-x-ui-linux-${{ matrix.arch }}"
+      - name: Upload panel build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: panel-${{ matrix.ubuntu }}-${{ matrix.arch }}
+          path: dist/patched-x-ui-linux-${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download Ubuntu 24.04 architecture builds
+        uses: actions/download-artifact@v4
+        with:
+          pattern: panel-24.04-*
+          path: release
+          merge-multiple: true
+      - name: Create versioned release with checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -s release/patched-x-ui-linux-amd64
+          test -s release/patched-x-ui-linux-arm64
+          chmod 0755 release/patched-x-ui-linux-amd64 release/patched-x-ui-linux-arm64
+          (
+            cd release
+            sha256sum patched-x-ui-linux-amd64 patched-x-ui-linux-arm64 > SHA256SUMS
+          )
+          tag="fragment-ads-panel-v3.4.2-${GITHUB_SHA}"
+          gh release create "${tag}" \
+            --target "${GITHUB_SHA}" \
+            --title "Patched Sanaei v3.4.2 (${GITHUB_SHA::12})" \
+            --notes "Architecture-specific custom Sanaei binaries built by GitHub Actions from source commit ${GITHUB_SHA}. Verify binaries against the attached SHA256SUMS file." \
+            release/patched-x-ui-linux-amd64 \
+            release/patched-x-ui-linux-arm64 \
+            release/SHA256SUMS
