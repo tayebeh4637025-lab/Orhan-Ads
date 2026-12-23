@@ -1293,11 +1293,30 @@ class StorageAndDatabaseTests(unittest.TestCase):
             / "sanaei-v3.4.2-xray-template.json"
         )
         raw, template = installer._read_default_template(source)
-        self.assertEqual(hashlib.sha256(raw).hexdigest(), installer.DEFAULT_TEMPLATE_SHA256)
+        canonical_raw = raw.replace(b"\r\n", b"\n")
+        self.assertEqual(
+            hashlib.sha256(canonical_raw).hexdigest(),
+            installer.DEFAULT_TEMPLATE_SHA256,
+        )
         self.assertEqual(template["outbounds"][0]["tag"], "direct")
+        default_vless = next(
+            item
+            for item in template["inbounds"]
+            if item.get("tag") == installer.DEFAULT_INBOUND_TAG
+        )
+        self.assertEqual(
+            (default_vless["protocol"], default_vless["port"]), ("vless", 8080)
+        )
+        self.assertTrue(template["policy"]["system"]["statsOutboundUplink"])
+        self.assertTrue(template["policy"]["system"]["statsOutboundDownlink"])
 
         with tempfile.TemporaryDirectory() as temp_dir:
-            tampered = Path(temp_dir) / "template.json"
+            temp_path = Path(temp_dir) / "template.json"
+            temp_path.write_bytes(canonical_raw.replace(b"\n", b"\r\n"))
+            _, crlf_template = installer._read_default_template(temp_path)
+            self.assertTrue(crlf_template["policy"]["system"]["statsOutboundUplink"])
+
+            tampered = Path(temp_dir) / "tampered.json"
             tampered.write_bytes(raw + b"\n")
             with self.assertRaisesRegex(installer.ConfigError, "integrity check"):
                 installer._read_default_template(tampered)

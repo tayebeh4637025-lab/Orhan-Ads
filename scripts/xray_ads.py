@@ -32,7 +32,7 @@ from typing import Any
 FEED_LIMIT = 1024 * 1024
 FEED_CATALOG_LIMIT = 4 * 1024 * 1024
 GEO_LIMIT = 128 * 1024 * 1024
-DEFAULT_TEMPLATE_SHA256 = "617c9631cf34f5938bf6152f87722cb0b51989197dd69c81faf9ce44279da3e0"
+DEFAULT_TEMPLATE_SHA256 = "966679a022f1a4689e497c12ddcd8d58244418f70f838073a76503fb6d50b3d7"
 DEFAULT_CLIENT_ID_PLACEHOLDER = "__GENERATE_PER_INSTALL_UUID__"
 DEFAULT_INBOUND_TAG = "default-vless-8080"
 DEFAULT_ADS_DOMAIN = "domain:replace-this.example"
@@ -119,12 +119,13 @@ def _read_default_template(path: Path) -> tuple[bytes, Any]:
         raw = path.read_bytes()
     except OSError:
         _fail("The bundled Sanaei default template could not be read.")
+    canonical_raw = raw.replace(b"\r\n", b"\n")
     if len(raw) > 256 * 1024 or not hmac.compare_digest(
-        hashlib.sha256(raw).hexdigest(), DEFAULT_TEMPLATE_SHA256
+        hashlib.sha256(canonical_raw).hexdigest(), DEFAULT_TEMPLATE_SHA256
     ):
         _fail("The bundled Sanaei default template failed its integrity check.")
     try:
-        template = json.loads(raw)
+        template = json.loads(canonical_raw)
     except (UnicodeDecodeError, json.JSONDecodeError):
         _fail("The bundled Sanaei default template is invalid.")
     if not isinstance(template, dict):
