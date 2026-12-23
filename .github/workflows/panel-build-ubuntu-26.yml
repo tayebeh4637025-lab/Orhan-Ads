@@ -10,11 +10,13 @@ on:
       - README.md
       - patches/sanaei-v3.4.2.patch
       - scripts/build-panel.sh
+      - scripts/download-panel-binary.sh
       - scripts/compat-typescript-loader.mjs
       - scripts/ensure-node.sh
       - scripts/ensure-npm.sh
-      - scripts/run-with-build-memory.py
       - scripts/patch-panel-api-build.py
+      - scripts/install-panel-patch.sh
+      - systemd/**
       - assets/fonts/**
       - tests/**
 
@@ -44,11 +46,11 @@ jobs:
     env:
       PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
     steps:
-      - name: Install Ubuntu build packages
+      - name: Install bootstrap smoke prerequisites
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates curl git golang-go xz-utils build-essential python3
+            ca-certificates curl git python3
       - name: Checkout the triggering commit
         run: |
           git config --global --add safe.directory "${GITHUB_WORKSPACE}"
@@ -56,6 +58,17 @@ jobs:
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           git fetch --quiet --depth 1 origin "${GITHUB_SHA}"
           git checkout --quiet --detach FETCH_HEAD
+      - name: Verify pinned prebuilt installer binary
+        run: |
+          install -d -m 0700 "${RUNNER_TEMP}/panel-smoke"
+          bash scripts/download-panel-binary.sh "${RUNNER_TEMP}/panel-smoke/patched-x-ui"
+          test "$("${RUNNER_TEMP}/panel-smoke/patched-x-ui" -v)" = "3.4.2"
+          ! command -v node >/dev/null 2>&1
+          ! command -v go >/dev/null 2>&1
+      - name: Install Ubuntu build packages
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            golang-go xz-utils build-essential
       - name: Check supported Ubuntu release
         run: |
           . /etc/os-release
@@ -77,7 +90,6 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_panel_node_compat.py' -v
           python3 -m unittest discover -s tests -p 'test_ensure_node.py' -v
           python3 -m unittest discover -s tests -p 'test_ensure_npm.py' -v
-          python3 -m unittest discover -s tests -p 'test_build_memory.py' -v
       - name: Build pinned Sanaei panel
         run: bash scripts/build-panel.sh
       - name: Stage architecture-specific panel binary

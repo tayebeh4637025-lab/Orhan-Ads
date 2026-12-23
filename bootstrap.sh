@@ -38,9 +38,6 @@ esac
 export DEBIAN_FRONTEND=noninteractive
 apt-get update || die "Could not update Ubuntu package indexes."
 bootstrap_packages=(ca-certificates curl python3)
-if (( REMOVE_INSTALLATION == 0 )); then
-    bootstrap_packages+=(git golang-go xz-utils build-essential)
-fi
 apt-get install -y --no-install-recommends "${bootstrap_packages[@]}" \
     || die "Could not install the bootstrap prerequisites."
 python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' \
@@ -124,13 +121,8 @@ PY
 for required in \
     install.sh \
     scripts/remove-installation.sh \
-    scripts/build-panel.sh \
-    scripts/compat-typescript-loader.mjs \
-    scripts/ensure-node.sh \
-    scripts/ensure-npm.sh \
-    scripts/run-with-build-memory.py \
+    scripts/download-panel-binary.sh \
     scripts/install-panel-patch.sh \
-    scripts/patch-panel-api-build.py \
     scripts/xray_ads.py \
     scripts/update-feed.sh \
     assets/sanaei-v3.4.2-xray-template.json \
@@ -142,8 +134,9 @@ done
 if (( REMOVE_INSTALLATION == 1 )); then
     bash "${STAGE_DIR}/scripts/remove-installation.sh"
 else
-    bash "${STAGE_DIR}/scripts/ensure-npm.sh"
-    bash "${STAGE_DIR}/scripts/build-panel.sh"
+    install -d -o root -g root -m 0755 "${STAGE_DIR}/build"
+    bash "${STAGE_DIR}/scripts/download-panel-binary.sh" \
+        "${STAGE_DIR}/build/patched-x-ui"
     bash "${STAGE_DIR}/install.sh"
     bash "${STAGE_DIR}/scripts/install-panel-patch.sh"
 fi

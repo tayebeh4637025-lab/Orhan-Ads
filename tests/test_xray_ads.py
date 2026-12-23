@@ -1193,7 +1193,7 @@ class StorageAndDatabaseTests(unittest.TestCase):
         build_workflow = (
             root / ".github" / "workflows" / "panel-build-ubuntu-26.yml"
         ).read_text(encoding="utf-8")
-        build_memory = (root / "scripts" / "run-with-build-memory.py").read_text(
+        binary_download = (root / "scripts" / "download-panel-binary.sh").read_text(
             encoding="utf-8"
         )
         self.assertIn(
@@ -1214,44 +1214,49 @@ class StorageAndDatabaseTests(unittest.TestCase):
         self.assertIn('SOURCE_REF="main"', bootstrap)
         self.assertIn("apt-get install -y --no-install-recommends", bootstrap)
         self.assertIn(
-            "bootstrap_packages+=(git golang-go xz-utils build-essential)",
+            "bootstrap_packages=(ca-certificates curl python3)",
             bootstrap,
         )
-        self.assertNotIn("nodejs npm", bootstrap)
-        self.assertIn("curl git golang-go xz-utils build-essential python3", build_workflow)
-        self.assertNotIn("nodejs npm", build_workflow)
+        for build_package in ("nodejs", "npm", "golang-go", "build-essential"):
+            self.assertNotIn(build_package, bootstrap)
         self.assertIn("scripts/remove-installation.sh", bootstrap)
-        self.assertIn("scripts/build-panel.sh", bootstrap)
-        self.assertIn("scripts/compat-typescript-loader.mjs", bootstrap)
-        self.assertIn("scripts/ensure-npm.sh", bootstrap)
-        self.assertIn("scripts/ensure-node.sh", bootstrap)
-        self.assertIn("scripts/run-with-build-memory.py", bootstrap)
+        self.assertIn("scripts/download-panel-binary.sh", bootstrap)
+        self.assertIn('"${STAGE_DIR}/scripts/download-panel-binary.sh"', bootstrap)
+        self.assertNotIn("scripts/build-panel.sh", bootstrap)
+        self.assertNotIn("scripts/ensure-npm.sh", bootstrap)
         self.assertIn("Ubuntu 24.04 LTS and 26.04 LTS are supported.", bootstrap)
-        self.assertIn("scripts/patch-panel-api-build.py", bootstrap)
         self.assertIn("scripts/install-panel-patch.sh", bootstrap)
         self.assertIn('bash "${STAGE_DIR}/install.sh"', bootstrap)
         self.assertLess(
-            bootstrap.index('bash "${STAGE_DIR}/scripts/ensure-npm.sh"'),
-            bootstrap.index('bash "${STAGE_DIR}/scripts/build-panel.sh"'),
+            bootstrap.index('bash "${STAGE_DIR}/scripts/download-panel-binary.sh"'),
+            bootstrap.index('bash "${STAGE_DIR}/install.sh"'),
         )
         self.assertNotIn("prompt-feed", (root / "install.sh").read_text(encoding="utf-8"))
         self.assertIn("scripts/build-panel.sh", readme)
         self.assertIn("npm `10+`", readme)
         self.assertIn("Ubuntu `24.04 LTS` و `26.04 LTS`", readme)
-        self.assertIn("nodejs.org/dist/v22.24.0", readme)
-        self.assertIn("xz-utils", bootstrap)
         self.assertIn("sha256sum --check --status -", ensure_node)
         self.assertNotIn("nodesource", ensure_node.lower())
         self.assertIn('export PATH="/usr/local/bin:${PATH}"', ensure_node)
         self.assertIn('export PATH="/usr/local/bin:${PATH}"', ensure_npm)
         self.assertIn('export PATH="/usr/local/bin:${PATH}"', build_script)
         self.assertIn('scripts/ensure-npm.sh" --check', build_script)
-        self.assertIn("run-with-build-memory.py", build_script)
-        self.assertIn("npm ci --no-audit --no-fund && npm run build", build_script)
-        self.assertIn("MIN_AVAILABLE_BYTES = 2 * 1024 * MIB", build_memory)
-        self.assertIn("fallocate", build_memory)
-        self.assertIn("swapoff", build_memory)
-        self.assertIn("test_build_memory.py", build_workflow)
+        self.assertNotIn("run-with-build-memory.py", build_script)
+        self.assertIn("PANEL_AMD64_SHA256", binary_download)
+        self.assertIn("PANEL_ARM64_SHA256", binary_download)
+        self.assertIn("sha256sum --check --status -", binary_download)
+        self.assertIn("releases/download/${PANEL_RELEASE_TAG}", binary_download)
+        self.assertIn('"${PANEL_RELEASE_BASE}/SHA256SUMS"', binary_download)
+        self.assertLess(
+            binary_download.index('"${PANEL_RELEASE_BASE}/SHA256SUMS"'),
+            binary_download.index('"${PANEL_RELEASE_BASE}/${artifact}"'),
+        )
+        self.assertLess(
+            binary_download.index('version="$("${DOWNLOAD_PATH}" -v'),
+            binary_download.index('mv -- "${DOWNLOAD_PATH}" "${output}"'),
+        )
+        self.assertIn("scripts/download-panel-binary.sh", build_workflow)
+        self.assertIn("panel-${{ matrix.ubuntu }}-${{ matrix.arch }}", build_workflow)
         self.assertIn("runner: ubuntu-24.04-arm", build_workflow)
         self.assertIn("arch: arm64", build_workflow)
         self.assertIn("arch: amd64", build_workflow)
@@ -1259,8 +1264,8 @@ class StorageAndDatabaseTests(unittest.TestCase):
         self.assertIn("if: github.event_name == 'workflow_dispatch'", build_workflow)
         self.assertIn("fragment-ads-panel-v3.4.2-${GITHUB_SHA}", build_workflow)
         patcher = build_script.index("scripts/patch-panel-api-build.py")
-        memory_check = build_script.index("run-with-build-memory.py")
-        self.assertLess(patcher, memory_check)
+        npm_ci = build_script.index("npm ci --no-audit --no-fund")
+        self.assertLess(patcher, npm_ci)
 
     def test_removal_script_requires_confirmation_and_verified_backup_before_deletion(self):
         root = Path(__file__).resolve().parents[1]
