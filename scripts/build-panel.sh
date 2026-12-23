@@ -3,6 +3,8 @@ set -Eeuo pipefail
 umask 077
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+export PATH="/usr/local/bin:${PATH}"
+hash -r
 UPSTREAM_URL="https://github.com/MHSanaei/3x-ui.git"
 UPSTREAM_TAG="v3.4.2"
 UPSTREAM_COMMIT="f3a57d4c57fbcae94414138de42b7ef11dc513c8"

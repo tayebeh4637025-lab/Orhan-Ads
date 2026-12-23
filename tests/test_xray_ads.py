@@ -1188,6 +1188,8 @@ class StorageAndDatabaseTests(unittest.TestCase):
         bootstrap = (root / "bootstrap.sh").read_text(encoding="utf-8")
         readme = (root / "README.md").read_text(encoding="utf-8")
         build_script = (root / "scripts" / "build-panel.sh").read_text(encoding="utf-8")
+        ensure_node = (root / "scripts" / "ensure-node.sh").read_text(encoding="utf-8")
+        ensure_npm = (root / "scripts" / "ensure-npm.sh").read_text(encoding="utf-8")
         self.assertIn(
             "https://raw.githubusercontent.com/tayebeh4637025-lab/Orhan-Ads/"
             "main/bootstrap.sh' \\",
@@ -1206,7 +1208,7 @@ class StorageAndDatabaseTests(unittest.TestCase):
         self.assertIn('SOURCE_REF="main"', bootstrap)
         self.assertIn("apt-get install -y --no-install-recommends", bootstrap)
         self.assertIn(
-            "bootstrap_packages+=(git golang-go nodejs npm gnupg build-essential)",
+            "bootstrap_packages+=(git golang-go nodejs npm xz-utils build-essential)",
             bootstrap,
         )
         self.assertIn("scripts/remove-installation.sh", bootstrap)
@@ -1226,7 +1228,13 @@ class StorageAndDatabaseTests(unittest.TestCase):
         self.assertIn("scripts/build-panel.sh", readme)
         self.assertIn("npm `10+`", readme)
         self.assertIn("Ubuntu `24.04 LTS` و `26.04 LTS`", readme)
-        self.assertIn("NodeSource", readme)
+        self.assertIn("nodejs.org/dist/v22.24.0", readme)
+        self.assertIn("xz-utils", bootstrap)
+        self.assertIn("sha256sum --check --status -", ensure_node)
+        self.assertNotIn("nodesource", ensure_node.lower())
+        self.assertIn('export PATH="/usr/local/bin:${PATH}"', ensure_node)
+        self.assertIn('export PATH="/usr/local/bin:${PATH}"', ensure_npm)
+        self.assertIn('export PATH="/usr/local/bin:${PATH}"', build_script)
         self.assertIn('scripts/ensure-npm.sh" --check', build_script)
         patcher = build_script.index("scripts/patch-panel-api-build.py")
         npm_ci = build_script.index("npm ci --no-audit --no-fund")
