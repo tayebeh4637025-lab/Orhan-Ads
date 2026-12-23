@@ -1281,6 +1281,28 @@ class StorageAndDatabaseTests(unittest.TestCase):
             with self.assertRaisesRegex(installer.ConfigError, "integrity check"):
                 installer._read_default_template(tampered)
 
+    def test_fresh_install_template_enables_outbound_statistics(self):
+        source = (
+            Path(__file__).resolve().parents[1]
+            / "assets"
+            / "sanaei-v3.4.2-xray-template.json"
+        )
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db = Path(temp_dir) / "install.db"
+            connection = sqlite3.connect(db)
+            connection.executescript(
+                """
+                CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                CREATE TABLE inbounds (id INTEGER PRIMARY KEY, sniffing TEXT);
+                """
+            )
+            connection.close()
+            connection, template = installer._load_template(db, source)
+            connection.close()
+
+        self.assertTrue(template["policy"]["system"]["statsOutboundUplink"])
+        self.assertTrue(template["policy"]["system"]["statsOutboundDownlink"])
+
     def test_default_template_generates_unique_sanitized_vless_clients(self):
         source = (
             Path(__file__).resolve().parents[1]
@@ -1316,7 +1338,19 @@ class StorageAndDatabaseTests(unittest.TestCase):
         self.assertNotIn("listen", inbound)
         self.assertEqual(
             inbound["streamSettings"],
-            {"network": "tcp", "security": "none"},
+            {
+                "network": "tcp",
+                "security": "none",
+                "tcpSettings": {
+                    "header": {
+                        "type": "http",
+                        "request": {
+                            "path": ["/"],
+                            "headers": {"Host": ["tgju.org"]},
+                        },
+                    }
+                },
+            },
         )
         self.assertTrue(inbound["sniffing"]["enabled"])
         self.assertEqual(inbound["settings"]["decryption"], "none")
