@@ -110,6 +110,98 @@ def template_fixture():
     }
 
 
+def create_panel_seed_database(db_path, template):
+    connection = sqlite3.connect(db_path)
+    connection.executescript(
+        """
+        CREATE TABLE users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL,
+            password TEXT NOT NULL
+        );
+        CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE inbounds (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            up INTEGER NOT NULL DEFAULT 0,
+            down INTEGER NOT NULL DEFAULT 0,
+            total INTEGER NOT NULL DEFAULT 0,
+            remark TEXT,
+            sub_sort_index INTEGER NOT NULL DEFAULT 1,
+            enable INTEGER NOT NULL DEFAULT 1,
+            expiry_time INTEGER NOT NULL DEFAULT 0,
+            traffic_reset TEXT NOT NULL DEFAULT 'never',
+            last_traffic_reset_time INTEGER NOT NULL DEFAULT 0,
+            listen TEXT,
+            port INTEGER NOT NULL,
+            protocol TEXT NOT NULL,
+            settings TEXT NOT NULL,
+            stream_settings TEXT NOT NULL,
+            tag TEXT NOT NULL UNIQUE,
+            sniffing TEXT NOT NULL,
+            node_id INTEGER,
+            share_addr_strategy TEXT NOT NULL DEFAULT 'node',
+            share_addr TEXT,
+            origin_node_guid TEXT
+        );
+        CREATE TABLE clients (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT NOT NULL UNIQUE,
+            sub_id TEXT,
+            uuid TEXT,
+            password TEXT,
+            auth TEXT,
+            flow TEXT,
+            security TEXT,
+            reverse TEXT,
+            wg_private_key TEXT,
+            wg_public_key TEXT,
+            wg_allowed_ips TEXT,
+            wg_pre_shared_key TEXT,
+            wg_keep_alive INTEGER NOT NULL DEFAULT 0,
+            limit_ip INTEGER NOT NULL DEFAULT 0,
+            total_gb INTEGER NOT NULL DEFAULT 0,
+            expiry_time INTEGER NOT NULL DEFAULT 0,
+            enable INTEGER NOT NULL DEFAULT 1,
+            tg_id INTEGER NOT NULL DEFAULT 0,
+            group_name TEXT NOT NULL DEFAULT '',
+            comment TEXT,
+            reset INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE client_inbounds (
+            client_id INTEGER NOT NULL,
+            inbound_id INTEGER NOT NULL,
+            flow_override TEXT,
+            created_at INTEGER NOT NULL,
+            PRIMARY KEY (client_id, inbound_id)
+        );
+        CREATE TABLE client_traffics (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            inbound_id INTEGER NOT NULL,
+            enable INTEGER NOT NULL,
+            email TEXT NOT NULL UNIQUE,
+            up INTEGER NOT NULL DEFAULT 0,
+            down INTEGER NOT NULL DEFAULT 0,
+            expiry_time INTEGER NOT NULL DEFAULT 0,
+            total INTEGER NOT NULL DEFAULT 0,
+            reset INTEGER NOT NULL DEFAULT 0,
+            last_online INTEGER NOT NULL DEFAULT 0
+        );
+        """
+    )
+    connection.execute(
+        "INSERT INTO users (id, username, password) VALUES (1, 'admin', 'test')"
+    )
+    connection.execute(
+        "INSERT INTO settings (key, value) VALUES ('xrayTemplateConfig', ?)",
+        (json.dumps(template),),
+    )
+    connection.commit()
+    connection.close()
+
+
 def varint(value):
     encoded = bytearray()
     while value > 0x7F:
@@ -1548,6 +1640,232 @@ class StorageAndDatabaseTests(unittest.TestCase):
             )
             self.assertFalse(any(item.get("tag") == "api" for item in candidate["inbounds"]))
 
+    def test_bootstrap_creates_visible_default_inbound_client_and_is_idempotent(self):
+        source = (
+            Path(__file__).resolve().parents[1]
+            / "assets"
+            / "sanaei-v3.4.2-xray-template.json"
+        )
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            db = root / "x-ui.db"
+            catalog = root / "feeds.json"
+            output = root / "candidate.json"
+            feed_output = root / "feed.json"
+            template = template_fixture()
+            template["inbounds"] = [
+                {"tag": "template-user", "port": 3000, "protocol": "socks"}
+            ]
+            template = installer.merge_install_default_inbound(template, source)
+            create_panel_seed_database(db, template)
+            connection = sqlite3.connect(db)
+            connection.execute(
+                """
+                INSERT INTO inbounds (
+                    user_id, remark, listen, port, protocol, settings,
+                    stream_settings, tag, sniffing
+                ) VALUES (1, 'Existing inbound', '', 8443, 'socks',
+                    '{"auth":"noauth"}', '{}', 'existing-user', '{"enabled":false}')
+                """
+            )
+            connection.commit()
+            connection.close()
+            installer.initialize_empty_feed_catalog(catalog)
+
+            installer.prepare_from_feed_catalog(
+                db,
+                catalog,
+                output,
+                feed_output,
+                source,
+                include_install_defaults=True,
+            )
+            candidate = json.loads(output.read_text(encoding="utf-8"))
+            candidate_path = root / "candidate.json"
+            candidate_path.write_text(json.dumps(candidate), encoding="utf-8")
+            self.assertTrue(
+                installer.template_changed(
+                    db, candidate_path, source, seed_default_inbound=True
+                )
+            )
+            installer.apply_template(
+                db,
+                candidate_path,
+                source,
+                seed_default_inbound=True,
+            )
+
+            connection = sqlite3.connect(db)
+            rows = connection.execute(
+                """
+                SELECT id, user_id, remark, port, protocol, settings,
+                       stream_settings, tag, sniffing
+                FROM inbounds ORDER BY id
+                """
+            ).fetchall()
+            self.assertEqual(len(rows), 2)
+            default_row = next(row for row in rows if row[7] == installer.DEFAULT_INBOUND_TAG)
+            self.assertEqual(default_row[1:5], (1, "Default VLESS", 8080, "vless"))
+            default_settings = json.loads(default_row[5])
+            default_client = default_settings["clients"][0]
+            self.assertEqual(default_settings["decryption"], "none")
+            self.assertTrue(
+                re.fullmatch(
+                    r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+                    default_client["id"],
+                )
+            )
+            stream = json.loads(default_row[6])
+            self.assertEqual(stream["network"], "tcp")
+            self.assertEqual(stream["security"], "none")
+            request = stream["tcpSettings"]["header"]["request"]
+            self.assertEqual(request["headers"]["Host"], ["tgju.org"])
+            self.assertEqual(request["path"], ["/"])
+            self.assertTrue(json.loads(default_row[8])["enabled"])
+
+            client_rows = connection.execute(
+                """
+                SELECT clients.id, clients.email, clients.uuid, clients.sub_id,
+                       clients.enable, client_inbounds.flow_override
+                FROM clients
+                JOIN client_inbounds ON client_inbounds.client_id=clients.id
+                WHERE client_inbounds.inbound_id=?
+                """,
+                (default_row[0],),
+            ).fetchall()
+            self.assertEqual(len(client_rows), 1)
+            client_record = client_rows[0]
+            self.assertEqual(client_record[1], default_client["email"])
+            self.assertEqual(client_record[2], default_client["id"])
+            self.assertEqual(client_record[4], 1)
+            self.assertEqual(client_record[5], "")
+            traffic = connection.execute(
+                """
+                SELECT email, enable, up, down, total
+                FROM client_traffics WHERE inbound_id=?
+                """,
+                (default_row[0],),
+            ).fetchone()
+            self.assertEqual(traffic, (client_record[1], 1, 0, 0, 0))
+            preserved = connection.execute(
+                "SELECT settings, port, tag FROM inbounds WHERE tag='existing-user'"
+            ).fetchone()
+            stored_template = json.loads(
+                connection.execute(
+                    "SELECT value FROM settings WHERE key='xrayTemplateConfig'"
+                ).fetchone()[0]
+            )
+            connection.close()
+            self.assertEqual(preserved, ('{"auth":"noauth"}', 8443, "existing-user"))
+            self.assertEqual(
+                [item["tag"] for item in stored_template["inbounds"]],
+                ["template-user"],
+            )
+
+            rerun_output = root / "rerun-candidate.json"
+            installer.prepare_from_feed_catalog(
+                db,
+                catalog,
+                rerun_output,
+                root / "rerun-feed.json",
+                source,
+                include_install_defaults=True,
+            )
+            rerun_candidate = root / "rerun-candidate.json"
+            self.assertFalse(
+                installer.template_changed(
+                    db,
+                    rerun_candidate,
+                    source,
+                    seed_default_inbound=True,
+                )
+            )
+
+            installer.apply_template(
+                db,
+                candidate_path,
+                source,
+                seed_default_inbound=True,
+            )
+            connection = sqlite3.connect(db)
+            self.assertEqual(
+                connection.execute(
+                    "SELECT count(*) FROM inbounds WHERE tag=?",
+                    (installer.DEFAULT_INBOUND_TAG,),
+                ).fetchone()[0],
+                1,
+            )
+            self.assertEqual(
+                connection.execute("SELECT count(*) FROM clients").fetchone()[0], 1
+            )
+            self.assertEqual(
+                connection.execute("SELECT count(*) FROM client_inbounds").fetchone()[0],
+                1,
+            )
+            self.assertEqual(
+                connection.execute("SELECT count(*) FROM client_traffics").fetchone()[0],
+                1,
+            )
+            connection.close()
+
+    def test_bootstrap_does_not_replace_existing_inbound_on_default_port(self):
+        source = (
+            Path(__file__).resolve().parents[1]
+            / "assets"
+            / "sanaei-v3.4.2-xray-template.json"
+        )
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            db = root / "x-ui.db"
+            catalog = root / "feeds.json"
+            output = root / "candidate.json"
+            feed_output = root / "feed.json"
+            create_panel_seed_database(db, template_fixture())
+            connection = sqlite3.connect(db)
+            connection.execute(
+                """
+                INSERT INTO inbounds (
+                    user_id, remark, listen, port, protocol, settings,
+                    stream_settings, tag, sniffing
+                ) VALUES (1, 'Existing VLESS', '', 8080, 'vless',
+                    '{"clients":[],"decryption":"none"}', '{}',
+                    'existing-vless-8080', '{"enabled":false}')
+                """
+            )
+            connection.commit()
+            connection.close()
+            installer.initialize_empty_feed_catalog(catalog)
+
+            with mock.patch("sys.stderr", io.StringIO()) as stderr:
+                installer.prepare_from_feed_catalog(
+                    db,
+                    catalog,
+                    output,
+                    feed_output,
+                    source,
+                    include_install_defaults=True,
+                )
+                self.assertIn("skipping the default VLESS inbound", stderr.getvalue())
+
+            candidate = json.loads(output.read_text(encoding="utf-8"))
+            self.assertFalse(
+                any(
+                    item.get("tag") == installer.DEFAULT_INBOUND_TAG
+                    for item in candidate.get("inbounds", [])
+                )
+            )
+            connection = sqlite3.connect(db)
+            self.assertEqual(
+                connection.execute("SELECT count(*) FROM inbounds").fetchone()[0], 1
+            )
+            self.assertEqual(
+                connection.execute(
+                    "SELECT tag FROM inbounds WHERE port=8080"
+                ).fetchone()[0],
+                "existing-vless-8080",
+            )
+            connection.close()
+
     def test_missing_template_can_be_backed_up_and_bootstrapped(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -2206,13 +2524,19 @@ install() { return 0; }
         self.assertIn("xrayTemplateConfig-resume-", script)
         self.assertIn("--bootstrap-default-template", script)
         bootstrap_call = 'bash /usr/local/sbin/fragment-ads-update-feed --bootstrap-default-template'
-        regular_feed_branch = "elif (( FEED_COUNT > 0 )); then"
+        ensure_default_call = 'bash /usr/local/sbin/fragment-ads-update-feed --ensure-default-inbound'
         self.assertIn(bootstrap_call, script)
-        self.assertLess(script.index(bootstrap_call), script.index(regular_feed_branch))
+        self.assertIn(ensure_default_call, script)
+        self.assertLess(script.index(bootstrap_call), script.index(ensure_default_call))
         self.assertIn("BOOTSTRAP_TEMPLATE=1", update_script)
+        self.assertIn("ENSURE_DEFAULT_INBOUND=1", update_script)
         self.assertIn("--template-fallback", update_script)
         self.assertIn("INSTALL_DEFAULT_ARGS=(--include-install-defaults)", update_script)
+        self.assertIn("APPLY_DEFAULT_ARGS=(--seed-default-inbound)", update_script)
+        self.assertIn("COMPARE_DEFAULT_ARGS=(--seed-default-inbound)", update_script)
         self.assertIn('"${TEMPLATE_ARGS[@]}" "${INSTALL_DEFAULT_ARGS[@]}"', update_script)
+        self.assertIn('"${TEMPLATE_ARGS[@]}" "${COMPARE_DEFAULT_ARGS[@]}"', update_script)
+        self.assertIn('"${TEMPLATE_ARGS[@]}" "${INSERT_ARGS[@]}" "${APPLY_DEFAULT_ARGS[@]}"', update_script)
         self.assertIn("--insert-if-missing", update_script)
 
     def test_installer_installs_executable_helper_for_update_utilities(self):

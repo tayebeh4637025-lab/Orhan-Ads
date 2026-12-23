@@ -375,8 +375,8 @@ systemctl daemon-reload \
 
 if (( EXISTING == 0 || RESUME_PARTIAL == 1 )); then
     bash /usr/local/sbin/fragment-ads-update-feed --bootstrap-default-template
-elif (( FEED_COUNT > 0 )); then
-    bash /usr/local/sbin/fragment-ads-update-feed
+else
+    bash /usr/local/sbin/fragment-ads-update-feed --ensure-default-inbound
 fi
 if [[ -f "${LEGACY_FEED_FILE}" && ! -L "${LEGACY_FEED_FILE}" ]]; then
     rm -f -- "${LEGACY_FEED_FILE}"

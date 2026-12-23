@@ -34,21 +34,31 @@ ROLLBACK_SAFE=1
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 BOOTSTRAP_TEMPLATE=0
+ENSURE_DEFAULT_INBOUND=0
 if [[ "${1:-}" == "--bootstrap-default-template" && "$#" -eq 1 ]]; then
     BOOTSTRAP_TEMPLATE=1
+    ENSURE_DEFAULT_INBOUND=1
+elif [[ "${1:-}" == "--ensure-default-inbound" && "$#" -eq 1 ]]; then
+    ENSURE_DEFAULT_INBOUND=1
 elif [[ "$#" -ne 0 ]]; then
     die "Unsupported option."
 fi
 TEMPLATE_FALLBACK="/usr/local/lib/fragment-ads/sanaei-v3.4.2-xray-template.json"
 TEMPLATE_ARGS=()
 INSTALL_DEFAULT_ARGS=()
+APPLY_DEFAULT_ARGS=()
+COMPARE_DEFAULT_ARGS=()
 INSPECT_ARGS=()
 INSERT_ARGS=()
-if (( BOOTSTRAP_TEMPLATE == 1 )); then
+if (( ENSURE_DEFAULT_INBOUND == 1 )); then
     [[ -f "${TEMPLATE_FALLBACK}" && ! -L "${TEMPLATE_FALLBACK}" ]] \
         || die "The verified Sanaei default template is missing."
     TEMPLATE_ARGS=(--template-fallback "${TEMPLATE_FALLBACK}")
     INSTALL_DEFAULT_ARGS=(--include-install-defaults)
+    APPLY_DEFAULT_ARGS=(--seed-default-inbound)
+    COMPARE_DEFAULT_ARGS=(--seed-default-inbound)
+fi
+if (( BOOTSTRAP_TEMPLATE == 1 )); then
     INSPECT_ARGS=(
         --allow-missing-template
         --credentials /etc/x-ui/panel-credentials.env
@@ -193,7 +203,7 @@ if [[ -s "${FEED_FILE}" ]] && cmp -s -- "${TMP_DIR}/feed.json" "${FEED_FILE}"; t
 fi
 template_changed="$(python3 "${HELPER}" template-changed \
     --db "${DB}" --candidate "${TMP_DIR}/candidate.json" \
-    "${TEMPLATE_ARGS[@]}")"
+    "${TEMPLATE_ARGS[@]}" "${COMPARE_DEFAULT_ARGS[@]}")"
 [[ "${template_changed}" == changed || "${template_changed}" == unchanged ]] \
     || die "Could not compare the candidate Xray template."
 if (( payload_changed == 0 )) && [[ "${template_changed}" == unchanged ]]; then
@@ -228,7 +238,7 @@ fi
 if [[ "${template_changed}" == changed ]]; then
     DB_APPLIED=1
     python3 "${HELPER}" apply --db "${DB}" --candidate "${TMP_DIR}/candidate.json" \
-        "${TEMPLATE_ARGS[@]}" "${INSERT_ARGS[@]}"
+        "${TEMPLATE_ARGS[@]}" "${INSERT_ARGS[@]}" "${APPLY_DEFAULT_ARGS[@]}"
 fi
 stage_feed="$(mktemp "${ASSET_DIR}/.feed-install.XXXXXX")"
 install -o root -g root -m 0600 "${TMP_DIR}/feed.json" "${stage_feed}"

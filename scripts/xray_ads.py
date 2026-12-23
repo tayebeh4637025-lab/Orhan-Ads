@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import tarfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -199,6 +200,263 @@ def merge_install_default_inbound(template: Any, default_template_path: Path) ->
         _fail("The bundled Sanaei default VLESS inbound is invalid.")
     inbounds.append(default_inbound)
     return result
+
+
+def _default_inbound_matches_bundle(inbound: Any, default_template_path: Path) -> bool:
+    if not isinstance(inbound, dict):
+        return False
+    _, bundled_template = _read_default_template(default_template_path)
+    bundled_inbounds = bundled_template.get("inbounds")
+    bundled = next(
+        (
+            item
+            for item in bundled_inbounds
+            if isinstance(item, dict) and item.get("tag") == DEFAULT_INBOUND_TAG
+        ),
+        None,
+    ) if isinstance(bundled_inbounds, list) else None
+    if bundled is None:
+        _fail("The bundled Sanaei default VLESS inbound is invalid.")
+
+    actual = json.loads(json.dumps(inbound))
+    expected = json.loads(json.dumps(bundled))
+    for item in (actual, expected):
+        settings = item.get("settings")
+        if not isinstance(settings, dict):
+            return False
+        clients = settings.get("clients")
+        if not isinstance(clients, list) or len(clients) != 1 or not isinstance(clients[0], dict):
+            return False
+        client_id = clients[0].get("id")
+        if not isinstance(client_id, str):
+            return False
+        if client_id != DEFAULT_CLIENT_ID_PLACEHOLDER:
+            try:
+                uuid.UUID(client_id)
+            except ValueError:
+                return False
+        clients[0]["id"] = DEFAULT_CLIENT_ID_PLACEHOLDER
+    return actual == expected
+
+
+def _panel_inbound_state(
+    connection: sqlite3.Connection, tag: str = DEFAULT_INBOUND_TAG, port: int = 8080
+) -> tuple[bool, bool]:
+    columns = {
+        row[1] for row in connection.execute("PRAGMA table_info(inbounds)")
+    }
+    if not {"tag", "port"}.issubset(columns):
+        return False, False
+    tagged = connection.execute(
+        "SELECT 1 FROM inbounds WHERE tag=? LIMIT 1", (tag,)
+    ).fetchone() is not None
+    port_in_use = connection.execute(
+        "SELECT 1 FROM inbounds WHERE port=? LIMIT 1", (port,)
+    ).fetchone() is not None
+    return tagged, port_in_use
+
+
+def _prepare_install_default_template(
+    connection: sqlite3.Connection,
+    template: Any,
+    default_template_path: Path,
+) -> dict[str, Any]:
+    if not isinstance(template, dict):
+        _fail("The saved Xray template is not a JSON object.")
+    tagged, port_in_use = _panel_inbound_state(connection)
+    inbounds = template.get("inbounds", [])
+    if not isinstance(inbounds, list):
+        _fail("The saved Xray template inbounds are invalid.")
+    matches = [
+        item
+        for item in inbounds
+        if isinstance(item, dict) and item.get("tag") == DEFAULT_INBOUND_TAG
+    ]
+    if tagged:
+        if len(matches) > 1:
+            _fail("The saved Xray template has duplicate default inbound tags.")
+        if matches:
+            if not _default_inbound_matches_bundle(matches[0], default_template_path):
+                _fail("A panel-managed default inbound conflicts with the saved Xray template.")
+            result = json.loads(json.dumps(template))
+            result["inbounds"] = [
+                item
+                for item in result.get("inbounds", [])
+                if not (isinstance(item, dict) and item.get("tag") == DEFAULT_INBOUND_TAG)
+            ]
+            return result
+        return template
+    if port_in_use:
+        if matches and _default_inbound_matches_bundle(
+            matches[0], default_template_path
+        ):
+            result = json.loads(json.dumps(template))
+            result["inbounds"] = [
+                item
+                for item in result.get("inbounds", [])
+                if not (isinstance(item, dict) and item.get("tag") == DEFAULT_INBOUND_TAG)
+            ]
+            template = result
+        print(
+            "NOTICE: Port 8080 is already used by a Sanaei inbound; preserving it and skipping the default VLESS inbound.",
+            file=sys.stderr,
+        )
+        return template
+    return merge_install_default_inbound(template, default_template_path)
+
+
+def _insert_panel_row(
+    connection: sqlite3.Connection,
+    table: str,
+    values: dict[str, Any],
+) -> sqlite3.Cursor:
+    columns = {row[1] for row in connection.execute(f'PRAGMA table_info("{table}")')}
+    missing = set(values) - columns
+    if missing:
+        _fail(f"The Sanaei {table} database schema is unsupported.")
+    names = list(values)
+    quoted_names = ", ".join(f'"{name}"' for name in names)
+    placeholders = ", ".join("?" for _ in names)
+    return connection.execute(
+        f'INSERT INTO "{table}" ({quoted_names}) VALUES ({placeholders})',
+        [values[name] for name in names],
+    )
+
+
+def _seed_panel_default_inbound(
+    connection: sqlite3.Connection,
+    inbound: dict[str, Any],
+    default_template_path: Path,
+) -> bool:
+    if not _default_inbound_matches_bundle(inbound, default_template_path):
+        _fail("The default inbound does not match the verified bundled configuration.")
+    tagged, port_in_use = _panel_inbound_state(connection)
+    if tagged:
+        return False
+    if port_in_use:
+        return False
+
+    settings = inbound.get("settings")
+    clients = settings.get("clients") if isinstance(settings, dict) else None
+    if not isinstance(clients, list) or len(clients) != 1 or not isinstance(clients[0], dict):
+        _fail("The bundled default VLESS client is invalid.")
+    client_id = clients[0].get("id")
+    try:
+        client_id = str(uuid.UUID(client_id))
+    except (ValueError, TypeError, AttributeError):
+        _fail("The bundled default VLESS client UUID is invalid.")
+
+    user_columns = {
+        row[1] for row in connection.execute("PRAGMA table_info(users)")
+    }
+    if "id" not in user_columns:
+        _fail("The Sanaei users database schema is unsupported.")
+    owner = connection.execute("SELECT id FROM users ORDER BY id LIMIT 1").fetchone()
+    if owner is None:
+        _fail("The Sanaei panel user could not be found for the default inbound.")
+
+    email = f"default-vless-8080-{uuid.uuid4().hex[:12]}"
+    sub_id = uuid.uuid4().hex
+    now = int(time.time() * 1000)
+    client = {
+        "id": client_id,
+        "security": "",
+        "email": email,
+        "limitIp": 0,
+        "totalGB": 0,
+        "expiryTime": 0,
+        "enable": True,
+        "tgId": 0,
+        "subId": sub_id,
+        "comment": "",
+        "reset": 0,
+        "created_at": now,
+        "updated_at": now,
+    }
+    stored_settings = dict(settings)
+    stored_settings["clients"] = [client]
+    inbound_id = _insert_panel_row(
+        connection,
+        "inbounds",
+        {
+            "user_id": owner[0],
+            "up": 0,
+            "down": 0,
+            "total": 0,
+            "remark": "Default VLESS",
+            "sub_sort_index": 1,
+            "enable": 1,
+            "expiry_time": 0,
+            "traffic_reset": "never",
+            "last_traffic_reset_time": 0,
+            "listen": inbound.get("listen", ""),
+            "port": inbound["port"],
+            "protocol": inbound["protocol"],
+            "settings": json.dumps(stored_settings, separators=(",", ":")),
+            "stream_settings": json.dumps(
+                inbound["streamSettings"], separators=(",", ":")
+            ),
+            "tag": inbound["tag"],
+            "sniffing": json.dumps(inbound["sniffing"], separators=(",", ":")),
+            "share_addr_strategy": "node",
+            "share_addr": "",
+        },
+    ).lastrowid
+    client_record_id = _insert_panel_row(
+        connection,
+        "clients",
+        {
+            "email": email,
+            "sub_id": sub_id,
+            "uuid": client_id,
+            "password": "",
+            "auth": "",
+            "flow": "",
+            "security": "",
+            "reverse": "",
+            "wg_private_key": "",
+            "wg_public_key": "",
+            "wg_allowed_ips": "",
+            "wg_pre_shared_key": "",
+            "wg_keep_alive": 0,
+            "limit_ip": 0,
+            "total_gb": 0,
+            "expiry_time": 0,
+            "enable": 1,
+            "tg_id": 0,
+            "group_name": "",
+            "comment": "",
+            "reset": 0,
+            "created_at": now,
+            "updated_at": now,
+        },
+    ).lastrowid
+    _insert_panel_row(
+        connection,
+        "client_inbounds",
+        {
+            "client_id": client_record_id,
+            "inbound_id": inbound_id,
+            "flow_override": "",
+            "created_at": now,
+        },
+    )
+    _insert_panel_row(
+        connection,
+        "client_traffics",
+        {
+            "inbound_id": inbound_id,
+            "enable": 1,
+            "email": email,
+            "up": 0,
+            "down": 0,
+            "expiry_time": 0,
+            "total": 0,
+            "reset": 0,
+            "last_online": 0,
+        },
+    )
+    return True
 
 
 def _resolve_public_addresses(hostname: str) -> set[str]:
@@ -1394,11 +1652,15 @@ def prepare_from_feed_catalog(
         (json.dumps(endpoints, separators=(",", ":"), ensure_ascii=False) + "\n").encode(),
     )
     connection, template = _load_template(db_path, template_fallback)
-    connection.close()
-    if include_install_defaults:
-        if template_fallback is None:
-            _fail("The bundled Sanaei default template is required for install defaults.")
-        template = merge_install_default_inbound(template, template_fallback)
+    try:
+        if include_install_defaults:
+            if template_fallback is None:
+                _fail("The bundled Sanaei default template is required for install defaults.")
+            template = _prepare_install_default_template(
+                connection, template, template_fallback
+            )
+    finally:
+        connection.close()
     candidate = prepare_template(template, endpoints)
     _private_write(
         output,
@@ -1646,11 +1908,15 @@ def prepare_from_url_file(
     feed = feed_output.read_bytes()
     endpoints = parse_feed(feed)
     connection, template = _load_template(db_path, template_fallback)
-    connection.close()
-    if include_install_defaults:
-        if template_fallback is None:
-            _fail("The bundled Sanaei default template is required for install defaults.")
-        template = merge_install_default_inbound(template, template_fallback)
+    try:
+        if include_install_defaults:
+            if template_fallback is None:
+                _fail("The bundled Sanaei default template is required for install defaults.")
+            template = _prepare_install_default_template(
+                connection, template, template_fallback
+            )
+    finally:
+        connection.close()
     candidate = prepare_template(template, endpoints)
     _private_write(output, (json.dumps(candidate, separators=(",", ":"), ensure_ascii=False) + "\n").encode())
 
@@ -1660,6 +1926,7 @@ def apply_template(
     candidate_path: Path,
     template_fallback: Path | None = None,
     insert_if_missing: bool = False,
+    seed_default_inbound: bool = False,
 ) -> int:
     try:
         candidate = json.loads(candidate_path.read_text(encoding="utf-8"))
@@ -1674,8 +1941,46 @@ def apply_template(
     connection, _ = _load_template(db_path, template_fallback)
     try:
         connection.execute("BEGIN IMMEDIATE")
+        candidate_for_storage = json.loads(json.dumps(candidate))
+        default_inbound_to_seed = None
+        if seed_default_inbound:
+            if template_fallback is None:
+                _fail("The bundled Sanaei default template is required to seed the panel inbound.")
+            inbounds = candidate_for_storage.get("inbounds")
+            if not isinstance(inbounds, list):
+                _fail("The candidate Xray template inbounds are invalid.")
+            matches = [
+                item
+                for item in inbounds
+                if isinstance(item, dict) and item.get("tag") == DEFAULT_INBOUND_TAG
+            ]
+            if len(matches) > 1:
+                _fail("The candidate Xray template has duplicate default inbound tags.")
+            tagged, port_in_use = _panel_inbound_state(connection)
+            if matches and _default_inbound_matches_bundle(matches[0], template_fallback):
+                if tagged:
+                    candidate_for_storage["inbounds"] = [
+                        item
+                        for item in inbounds
+                        if not (
+                            isinstance(item, dict)
+                            and item.get("tag") == DEFAULT_INBOUND_TAG
+                        )
+                    ]
+                elif not port_in_use:
+                    default_inbound_to_seed = matches[0]
+                    candidate_for_storage["inbounds"] = [
+                        item
+                        for item in inbounds
+                        if not (
+                            isinstance(item, dict)
+                            and item.get("tag") == DEFAULT_INBOUND_TAG
+                        )
+                    ]
+            elif matches and tagged:
+                _fail("A panel-managed default inbound conflicts with the candidate Xray template.")
         stored_template = json.dumps(
-            candidate, separators=(",", ":"), ensure_ascii=False
+            candidate_for_storage, separators=(",", ":"), ensure_ascii=False
         )
         current = connection.execute(
             "SELECT 1 FROM settings WHERE key='xrayTemplateConfig'"
@@ -1715,6 +2020,10 @@ def apply_template(
                     "UPDATE inbounds SET sniffing=? WHERE id=?",
                     (json.dumps(sniffing, separators=(",", ":")), inbound_id),
                 )
+        if default_inbound_to_seed is not None:
+            _seed_panel_default_inbound(
+                connection, default_inbound_to_seed, template_fallback
+            )
         connection.commit()
         return connection.total_changes
     except Exception:
@@ -1725,15 +2034,41 @@ def apply_template(
 
 
 def template_changed(
-    db_path: Path, candidate_path: Path, template_fallback: Path | None = None
+    db_path: Path,
+    candidate_path: Path,
+    template_fallback: Path | None = None,
+    seed_default_inbound: bool = False,
 ) -> bool:
     try:
         candidate = json.loads(candidate_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         _fail("The candidate Xray template is unreadable or invalid.")
+    if not isinstance(candidate, dict):
+        _fail("The candidate Xray template is malformed.")
     connection, current = _load_template(db_path, template_fallback)
-    connection.close()
-    return current != candidate
+    try:
+        if seed_default_inbound and template_fallback is not None:
+            inbounds = candidate.get("inbounds")
+            if isinstance(inbounds, list):
+                matches = [
+                    item
+                    for item in inbounds
+                    if isinstance(item, dict)
+                    and item.get("tag") == DEFAULT_INBOUND_TAG
+                ]
+                tagged, port_in_use = _panel_inbound_state(connection)
+                if (
+                    len(matches) == 1
+                    and not tagged
+                    and not port_in_use
+                    and _default_inbound_matches_bundle(
+                        matches[0], template_fallback
+                    )
+                ):
+                    return True
+        return current != candidate
+    finally:
+        connection.close()
 
 
 def backup_db(
@@ -2163,6 +2498,7 @@ def main() -> int:
     apply.add_argument("--candidate", type=Path, required=True)
     apply.add_argument("--template-fallback", type=Path)
     apply.add_argument("--insert-if-missing", action="store_true")
+    apply.add_argument("--seed-default-inbound", action="store_true")
     backup = subparsers.add_parser("backup-db")
     backup.add_argument("--db", type=Path, required=True)
     backup.add_argument("--backup-dir", type=Path, required=True)
@@ -2182,6 +2518,7 @@ def main() -> int:
     compare.add_argument("--db", type=Path, required=True)
     compare.add_argument("--candidate", type=Path, required=True)
     compare.add_argument("--template-fallback", type=Path)
+    compare.add_argument("--seed-default-inbound", action="store_true")
     verify = subparsers.add_parser("verify-release")
     verify.add_argument("--file", type=Path, required=True)
     checksum_source = verify.add_mutually_exclusive_group(required=True)
@@ -2225,7 +2562,7 @@ def main() -> int:
                 )
         elif args.command == "apply":
             print(
-                f"Updated {apply_template(args.db, args.candidate, args.template_fallback, args.insert_if_missing)} database rows."
+                f"Updated {apply_template(args.db, args.candidate, args.template_fallback, args.insert_if_missing, args.seed_default_inbound)} database rows."
             )
         elif args.command == "backup-db":
             backup = backup_db(
@@ -2241,7 +2578,12 @@ def main() -> int:
         elif args.command == "template-changed":
             print(
                 "changed"
-                if template_changed(args.db, args.candidate, args.template_fallback)
+                if template_changed(
+                    args.db,
+                    args.candidate,
+                    args.template_fallback,
+                    args.seed_default_inbound,
+                )
                 else "unchanged"
             )
         elif args.command == "verify-release":
