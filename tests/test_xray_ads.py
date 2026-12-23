@@ -1193,6 +1193,9 @@ class StorageAndDatabaseTests(unittest.TestCase):
         build_workflow = (
             root / ".github" / "workflows" / "panel-build-ubuntu-26.yml"
         ).read_text(encoding="utf-8")
+        build_memory = (root / "scripts" / "run-with-build-memory.py").read_text(
+            encoding="utf-8"
+        )
         self.assertIn(
             "https://raw.githubusercontent.com/tayebeh4637025-lab/Orhan-Ads/"
             "main/bootstrap.sh' \\",
@@ -1222,6 +1225,7 @@ class StorageAndDatabaseTests(unittest.TestCase):
         self.assertIn("scripts/compat-typescript-loader.mjs", bootstrap)
         self.assertIn("scripts/ensure-npm.sh", bootstrap)
         self.assertIn("scripts/ensure-node.sh", bootstrap)
+        self.assertIn("scripts/run-with-build-memory.py", bootstrap)
         self.assertIn("Ubuntu 24.04 LTS and 26.04 LTS are supported.", bootstrap)
         self.assertIn("scripts/patch-panel-api-build.py", bootstrap)
         self.assertIn("scripts/install-panel-patch.sh", bootstrap)
@@ -1242,9 +1246,15 @@ class StorageAndDatabaseTests(unittest.TestCase):
         self.assertIn('export PATH="/usr/local/bin:${PATH}"', ensure_npm)
         self.assertIn('export PATH="/usr/local/bin:${PATH}"', build_script)
         self.assertIn('scripts/ensure-npm.sh" --check', build_script)
+        self.assertIn("run-with-build-memory.py", build_script)
+        self.assertIn("npm ci --no-audit --no-fund && npm run build", build_script)
+        self.assertIn("MIN_AVAILABLE_BYTES = 2 * 1024 * MIB", build_memory)
+        self.assertIn("fallocate", build_memory)
+        self.assertIn("swapoff", build_memory)
+        self.assertIn("test_build_memory.py", build_workflow)
         patcher = build_script.index("scripts/patch-panel-api-build.py")
-        npm_ci = build_script.index("npm ci --no-audit --no-fund")
-        self.assertLess(patcher, npm_ci)
+        memory_check = build_script.index("run-with-build-memory.py")
+        self.assertLess(patcher, memory_check)
 
     def test_removal_script_requires_confirmation_and_verified_backup_before_deletion(self):
         root = Path(__file__).resolve().parents[1]

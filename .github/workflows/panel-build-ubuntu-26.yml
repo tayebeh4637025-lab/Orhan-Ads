@@ -13,6 +13,7 @@ on:
       - scripts/compat-typescript-loader.mjs
       - scripts/ensure-node.sh
       - scripts/ensure-npm.sh
+      - scripts/run-with-build-memory.py
       - scripts/patch-panel-api-build.py
       - assets/fonts/**
       - tests/**
@@ -64,5 +65,6 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_panel_node_compat.py' -v
           python3 -m unittest discover -s tests -p 'test_ensure_node.py' -v
           python3 -m unittest discover -s tests -p 'test_ensure_npm.py' -v
+          python3 -m unittest discover -s tests -p 'test_build_memory.py' -v
       - name: Build pinned Sanaei panel
         run: bash scripts/build-panel.sh

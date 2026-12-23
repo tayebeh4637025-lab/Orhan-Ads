@@ -54,8 +54,8 @@ install -m 0644 "${ROOT_DIR}/assets/fonts/Vazirmatn-Variable.ttf" \
 
 (
     cd "${SOURCE_DIR}/frontend"
-    npm ci --no-audit --no-fund
-    npm run build
+    python3 "${ROOT_DIR}/scripts/run-with-build-memory.py" -- \
+        bash -c 'npm ci --no-audit --no-fund && npm run build'
 )
 
 install -d "${ROOT_DIR}/build"

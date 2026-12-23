@@ -128,6 +128,7 @@ for required in \
     scripts/compat-typescript-loader.mjs \
     scripts/ensure-node.sh \
     scripts/ensure-npm.sh \
+    scripts/run-with-build-memory.py \
     scripts/install-panel-patch.sh \
     scripts/patch-panel-api-build.py \
     scripts/xray_ads.py \
