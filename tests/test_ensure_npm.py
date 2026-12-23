@@ -30,12 +30,12 @@ printf '%s\\n' "$*" >> "$NPM_LOG"
 if [[ "$1" == "--version" ]]; then
     cat "$NPM_VERSION_FILE"
 elif [[ "$1" == "install" ]]; then
-    [[ "${NPM_INSTALL_FAIL:-0}" != 1 ]] || exit 1
+    [[ "${NPM_INSTALL_FAIL:-0}" != 1 ]] || return 1
     if [[ -n "${NPM_NEXT_VERSION:-}" ]]; then
         printf '%s\\n' "$NPM_NEXT_VERSION" > "$NPM_VERSION_FILE"
     fi
 else
-    exit 2
+    return 2
 fi
 """,
             encoding="utf-8",
@@ -55,6 +55,22 @@ cat "$NODE_VERSION_FILE"
         self.env["NPM_VERSION_FILE"] = str(self.version_file)
         self.env["NODE_VERSION_FILE"] = str(self.node_version_file)
         self.env["NPM_LOG"] = str(self.log_file)
+        self.env["BASH_FUNC_npm%%"] = """() {
+printf '%s\\n' "$*" >> "$NPM_LOG"
+if [[ "$1" == "--version" ]]; then
+    cat "$NPM_VERSION_FILE"
+elif [[ "$1" == "install" ]]; then
+    [[ "${NPM_INSTALL_FAIL:-0}" != 1 ]] || return 1
+    if [[ -n "${NPM_NEXT_VERSION:-}" ]]; then
+        printf '%s\\n' "$NPM_NEXT_VERSION" > "$NPM_VERSION_FILE"
+    fi
+else
+    return 2
+fi
+}"""
+        self.env["BASH_FUNC_node%%"] = """() {
+cat "$NODE_VERSION_FILE"
+}"""
         self.env.pop("NPM_NEXT_VERSION", None)
         self.env.pop("NPM_INSTALL_FAIL", None)
         self.bash = shutil.which("bash")
